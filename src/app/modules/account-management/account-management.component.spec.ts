@@ -6,6 +6,7 @@ import { AuthFunctionsService } from '@modules/auth';
 import { BehaviorSubject } from 'rxjs';
 import { vi } from 'vitest';
 import { BookingFacade, ContactFunctionsService } from '../contact';
+import moment from '../core/helpers/date-time';
 import { ToastService } from '../core/services/toast/toast.service';
 import { AccountManagementComponent } from './account-management.component';
 
@@ -33,10 +34,11 @@ describe('AccountManagementComponent bookings', () => {
 
   it('subscribes once, updates for profile changes and unsubscribes on destroy', async () => {
     const currentUserProfile = signal<UserProfile | undefined>(undefined);
+    const dateInDays = (days: number) => moment().add(days, 'days').format('YYYY-MM-DD');
     const bookings = new BehaviorSubject<Booking[]>([
-      booking('later', 'user-1', '2026-03-01'),
-      booking('other', 'user-2', '2026-01-01'),
-      booking('earlier', 'user-1', '2026-02-01'),
+      booking('later', 'user-1', dateInDays(20)),
+      booking('other', 'user-2', dateInDays(5)),
+      booking('earlier', 'user-1', dateInDays(10)),
     ]);
     const getBookings = vi.fn(() => bookings.asObservable());
     const updateDetails = vi.fn().mockResolvedValue({ ...profile, firstName: 'Updated' });
@@ -75,7 +77,7 @@ describe('AccountManagementComponent bookings', () => {
     currentUserProfile.set({ ...profile, uid: 'user-2' });
     fixture.detectChanges();
     expect(fixture.componentInstance.bookings().map((item) => item.id)).toEqual(['other']);
-    bookings.next([booking('new', 'user-2', '2026-04-01')]);
+    bookings.next([booking('new', 'user-2', dateInDays(30))]);
     expect(fixture.componentInstance.bookings().map((item) => item.id)).toEqual(['new']);
     currentUserProfile.set(undefined);
     fixture.detectChanges();
@@ -84,6 +86,65 @@ describe('AccountManagementComponent bookings', () => {
 
     fixture.destroy();
     expect(bookings.observers).toHaveLength(0);
+  });
+
+  it('shows only today and future dates and refreshes across Copenhagen midnight', async () => {
+    const currentUserProfile = signal<UserProfile | undefined>(profile);
+    const bookings = new BehaviorSubject<Booking[]>([
+      booking('past', 'user-1', '2026-03-27'),
+      booking('today', 'user-1', '2026-03-28'),
+      booking('tomorrow', 'user-1', '2026-03-29'),
+      booking('later', 'user-1', '2026-03-30'),
+      booking('other', 'user-2', '2026-03-30'),
+      booking('invalid', 'user-1', '2099-99-99'),
+    ]);
+    await TestBed.configureTestingModule({
+      imports: [AccountManagementComponent],
+      providers: [
+        { provide: AuthFunctionsService, useValue: { currentUserProfile } },
+        { provide: BookingFacade, useValue: { getBookings: () => bookings.asObservable() } },
+        {
+          provide: ContactFunctionsService,
+          useValue: { getBookingAvailability: vi.fn().mockResolvedValue({ timePeriods: [] }) },
+        },
+        { provide: ToastService, useValue: { open: vi.fn() } },
+      ],
+    }).compileComponents();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-03-28T22:59:00Z'));
+    const fixture = TestBed.createComponent(AccountManagementComponent);
+    try {
+      fixture.detectChanges();
+      expect(fixture.componentInstance.bookings().map((item) => item.id)).toEqual([
+        'today', 'tomorrow', 'later',
+      ]);
+      expect(fixture.nativeElement.querySelector('#reschedule-date-past')).toBeNull();
+      expect(fixture.nativeElement.querySelector('#reschedule-date-today')).not.toBeNull();
+
+      vi.advanceTimersByTime(60_000);
+      fixture.detectChanges();
+      expect(fixture.componentInstance.bookings().map((item) => item.id)).toEqual([
+        'tomorrow', 'later',
+      ]);
+      vi.advanceTimersByTime(23 * 60 * 60 * 1000 - 1);
+      expect(fixture.componentInstance.bookings().map((item) => item.id)).toEqual([
+        'tomorrow', 'later',
+      ]);
+      vi.advanceTimersByTime(1);
+      fixture.detectChanges();
+      expect(fixture.componentInstance.bookings().map((item) => item.id)).toEqual(['later']);
+
+      vi.setSystemTime(new Date('2026-03-31T12:00:00Z'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      fixture.detectChanges();
+      expect(fixture.componentInstance.bookings()).toEqual([]);
+      expect(fixture.nativeElement.querySelector('.empty-state')?.textContent).toContain(
+        'Du har ingen kommende bookinger.',
+      );
+    } finally {
+      fixture.destroy();
+      vi.useRealTimers();
+    }
   });
 
   it('warns when availability cannot be loaded', async () => {

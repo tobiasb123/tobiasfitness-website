@@ -7,6 +7,7 @@ import {
   OnInit,
   signal,
 } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterModule } from '@angular/router';
 import { UserProfile } from '@models/auth/interfaces';
@@ -39,18 +40,28 @@ export class AccountManagementComponent implements OnInit, OnDestroy {
   readonly pendingBookingRequests = signal<Record<string, 'reschedule' | 'cancel'>>({});
 
   private bookingsSubscription?: Subscription;
+  private midnightTimer?: ReturnType<typeof setTimeout>;
 
   private authFunctions = inject(AuthFunctionsService);
+  private readonly document = inject(DOCUMENT);
   private toast = inject(ToastService);
   private contactFunctions = inject(ContactFunctionsService);
   private bookingFacade = inject(BookingFacade);
 
   private readonly allBookings = signal<Booking[]>([]);
+  private readonly today = signal(moment().format('YYYY-MM-DD'));
+  private readonly refreshToday = () => this.scheduleTodayUpdate();
   public readonly bookings = computed(() => {
     const uid = this.authFunctions.currentUserProfile()?.uid;
+    const today = this.today();
     return uid
       ? this.allBookings()
-          .filter((booking) => booking.uid === uid)
+          .filter(
+            (booking) =>
+              booking.uid === uid &&
+              moment(booking.date, 'YYYY-MM-DD', true).isValid() &&
+              booking.date >= today,
+          )
           .sort((a, b) => a.date.localeCompare(b.date))
       : [];
   });
@@ -208,6 +219,8 @@ export class AccountManagementComponent implements OnInit, OnDestroy {
   }
 
   async ngOnInit(): Promise<void> {
+    this.scheduleTodayUpdate();
+    this.document.addEventListener('visibilitychange', this.refreshToday);
     try {
       const availability = await this.contactFunctions.getBookingAvailability();
       this.rescheduleTimeOptions.set(availability.timePeriods.map(formatTimePeriodOption));
@@ -220,6 +233,14 @@ export class AccountManagementComponent implements OnInit, OnDestroy {
     if (initialProfile?.uid) {
       this.applyProfile(initialProfile);
     }
+  }
+
+  private scheduleTodayUpdate(): void {
+    clearTimeout(this.midnightTimer);
+    const now = moment();
+    this.today.set(now.format('YYYY-MM-DD'));
+    const nextMidnight = now.clone().add(1, 'day').startOf('day');
+    this.midnightTimer = setTimeout(this.refreshToday, nextMidnight.diff(now));
   }
 
   private applyProfile(profile: UserProfile | undefined): void {
@@ -277,6 +298,8 @@ export class AccountManagementComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    clearTimeout(this.midnightTimer);
+    this.document.removeEventListener('visibilitychange', this.refreshToday);
     this.bookingsSubscription?.unsubscribe();
   }
 }
