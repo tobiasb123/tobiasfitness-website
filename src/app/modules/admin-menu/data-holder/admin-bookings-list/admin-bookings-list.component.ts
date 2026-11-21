@@ -50,7 +50,6 @@ const CALENDAR_END = 24 * 60;
 const CALENDAR_MINUTES = CALENDAR_END - CALENDAR_START;
 const SLOT_MINUTES = 30;
 const PHONE_MAX_WIDTH = 600;
-const PHONE_DETAILS_MARGIN = 16;
 const SWIPE_MIN_DISTANCE = 50;
 const SWIPE_DIRECTION_THRESHOLD = 8;
 
@@ -134,13 +133,9 @@ export class AdminBookingsListComponent {
     { originX: 'start', originY: 'top', overlayX: 'start', overlayY: 'bottom', offsetY: -8 },
   ];
   readonly phoneDetailPositions: ConnectedPosition[] = [
-    { originX: 'start', originY: 'bottom', overlayX: 'start', overlayY: 'top' },
-    { originX: 'start', originY: 'top', overlayX: 'start', overlayY: 'bottom' },
+    { originX: 'start', originY: 'top', overlayX: 'start', overlayY: 'top' },
   ];
-  readonly phoneDetailOrigin = signal({
-    x: PHONE_DETAILS_MARGIN, y: 0, height: 0,
-  });
-  readonly phoneDetailMaxWidth = signal(0);
+  readonly phoneDetailOrigin = { x: 0, y: 0 };
   readonly days = computed(() =>
     Array.from({ length: this.isDayView() ? 1 : 7 }, (_, index) => {
       const start = this.isDayView() ? this.selectedDay() : this.weekStart();
@@ -213,18 +208,13 @@ export class AdminBookingsListComponent {
   constructor() {
     const destroyRef = inject(DestroyRef);
     const resize = () => this.updateCalendarView();
-    const scroll = () => {
-      if (this.isDayView() && this.detailsOpen()) this.updatePhoneDetailOrigin();
-    };
     this.document.defaultView?.addEventListener('resize', resize);
-    this.document.defaultView?.addEventListener('scroll', scroll, true);
     destroyRef.onDestroy(() => {
       this.availabilityLoadVersion++;
       const fullscreenCalendar = this.fullscreenOutlet?.outletElement.firstElementChild;
       this.fullscreenOutlet?.dispose();
       fullscreenCalendar?.remove();
       this.document.defaultView?.removeEventListener('resize', resize);
-      this.document.defaultView?.removeEventListener('scroll', scroll, true);
     });
     effect(() => {
       if (this.active()) {
@@ -242,7 +232,6 @@ export class AdminBookingsListComponent {
       this.isFullscreen.set(false);
       this.calendarExpanded.set(false);
       this.fullscreenToggle()?.nativeElement.focus();
-      this.updatePhoneDetailsAfterRender();
       return;
     }
 
@@ -252,7 +241,6 @@ export class AdminBookingsListComponent {
     this.fullscreenOutlet.attach(new DomPortal(this.calendar()));
     this.isFullscreen.set(true);
     this.fullscreenToggle()?.nativeElement.focus();
-    this.updatePhoneDetailsAfterRender();
   }
 
   toggleCalendarExpanded(): void {
@@ -269,20 +257,14 @@ export class AdminBookingsListComponent {
       this.fullscreenToggle()?.nativeElement.focus();
     }
     this.calendarExpanded.set(expanded);
-    this.updatePhoneDetailsAfterRender();
-  }
-
-  private updatePhoneDetailsAfterRender(): void {
-    if (this.isDayView() && this.detailsOpen()) {
-      afterNextRender(() => this.updatePhoneDetailOrigin(), { injector: this.injector });
-    }
   }
 
   private updateCalendarView(): void {
     const isDayView = this.isPhoneViewport();
     if (isDayView !== this.isDayView()) {
       const restoreFocus = this.document.activeElement === this.sizeControl()?.nativeElement ||
-        this.document.activeElement === this.fullscreenToggle()?.nativeElement;
+        this.document.activeElement === this.fullscreenToggle()?.nativeElement ||
+        !!this.document.activeElement?.closest('#booking-info');
       this.cancelSwipe();
       this.swipeDirection.set(null);
       this.calendarExpanded.set(false);
@@ -293,20 +275,7 @@ export class AdminBookingsListComponent {
       if (restoreFocus) {
         afterNextRender(() => this.fullscreenToggle()?.nativeElement.focus(), { injector: this.injector });
       }
-    } else if (isDayView && this.detailsOpen()) {
-      this.updatePhoneDetailOrigin();
     }
-  }
-
-  private updatePhoneDetailOrigin(): void {
-    this.phoneDetailMaxWidth.set(
-      Math.max(0, this.document.documentElement.clientWidth - 2 * PHONE_DETAILS_MARGIN),
-    );
-    if (!this.bookingTrigger) return;
-    const { top, height } = this.bookingTrigger.getBoundingClientRect();
-    const current = this.phoneDetailOrigin();
-    if (current.y === top && current.height === height) return;
-    this.phoneDetailOrigin.set({ x: PHONE_DETAILS_MARGIN, y: top, height });
   }
 
   private isPhoneViewport(): boolean {
@@ -494,7 +463,6 @@ export class AdminBookingsListComponent {
 
   selectBooking(booking: Booking, event?: Event): void {
     this.bookingTrigger = event?.currentTarget instanceof HTMLElement ? event.currentTarget : null;
-    if (this.isDayView()) this.updatePhoneDetailOrigin();
     this.setSelectedBooking(booking);
     this.detailsOpen.set(true);
     afterNextRender(

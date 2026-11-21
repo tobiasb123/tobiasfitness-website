@@ -945,6 +945,7 @@ describe('admin booking calendar', () => {
     expect(info.textContent).toContain('Anna Test');
     expect(info.textContent).toContain('2030-01-07');
     expect(info.textContent).toContain('Aflys booking');
+    expect(info.getAttribute('aria-modal')).toBeNull();
     expect(fixture.nativeElement.querySelector('.booking-actions')).toBeNull();
     expect(card.getAttribute('aria-expanded')).toBe('true');
 
@@ -963,9 +964,8 @@ describe('admin booking calendar', () => {
     fixture.destroy();
   });
 
-  it('keeps phone booking details within the viewport in normal and fullscreen modes', async () => {
+  it('opens a full-screen phone booking manager in normal and fullscreen calendars', async () => {
     const originalWidth = window.innerWidth;
-    const viewportWidth = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(390);
     window.innerWidth = 390;
     const fixture = TestBed.createComponent(AdminBookingsListComponent);
     try {
@@ -975,7 +975,6 @@ describe('admin booking calendar', () => {
       fixture.detectChanges();
 
       for (const fullscreen of [false, true]) {
-        viewportWidth.mockReturnValue(390);
         if (fullscreen) {
           fixture.componentInstance.toggleFullscreen();
           fixture.detectChanges();
@@ -984,9 +983,6 @@ describe('admin booking calendar', () => {
           ? document.querySelector('.booking-calendar.fullscreen')
           : fixture.nativeElement.querySelector('.booking-calendar');
         const card = calendar.querySelector('.booking-card') as HTMLButtonElement;
-        const bounds = vi.spyOn(card, 'getBoundingClientRect').mockReturnValue({
-          left: fullscreen ? 250 : 66, top: 220, height: 40,
-        } as DOMRect);
         card.click();
         fixture.detectChanges();
         await fixture.whenStable();
@@ -994,28 +990,49 @@ describe('admin booking calendar', () => {
         const overlay = fixture.debugElement.queryAllNodes(By.directive(CdkConnectedOverlay))[0]
           .injector.get(CdkConnectedOverlay);
         expect(details.classList.contains('phone')).toBe(true);
-        expect(details.style.maxWidth).toBe('358px');
-        expect(overlay.push).toBe(true);
-        expect(overlay.viewportMargin).toBe(8);
-        expect(overlay.origin).toEqual({ x: 16, y: 220, height: 40 });
-        bounds.mockReturnValue({ left: 180, top: 120, height: 40 } as DOMRect);
-        viewportWidth.mockReturnValue(375);
+        expect(details.getAttribute('aria-modal')).toBe('true');
+        expect(overlay.hasBackdrop).toBe(true);
+        expect(overlay.width).toBe('100vw');
+        expect(overlay.height).toBe('100dvh');
+        expect(overlay.viewportMargin).toBe(0);
+        expect(overlay.origin).toEqual({ x: 0, y: 0 });
+        expect(document.activeElement).toBe(details.querySelector('#selected-booking-heading'));
+        expect(details.querySelector('input[type="date"]')).not.toBeNull();
+        expect(details.querySelector('input[type="time"]')).not.toBeNull();
+        expect(details.textContent).toContain('Gem ændring');
+        expect(details.textContent).toContain('Aflys booking');
+        expect(details.textContent).toContain('Åbn kunde');
+        const dateInput = details.querySelector('input[type="date"]') as HTMLInputElement;
+        dateInput.value = '2030-01-08';
+        dateInput.dispatchEvent(new Event('input'));
+        const timeInput = details.querySelector('input[type="time"]') as HTMLInputElement;
+        timeInput.value = '10:30';
+        timeInput.dispatchEvent(new Event('input'));
+        expect(fixture.componentInstance.moveDate()).toBe('2030-01-08');
+        expect(fixture.componentInstance.moveTime()).toBe('10:30');
+        (details.querySelector('.danger') as HTMLButtonElement).click();
+        fixture.detectChanges();
+        await fixture.whenStable();
+        const confirmation = details.querySelector('[aria-label="Bekræft aflysning"]') as HTMLElement;
+        expect(confirmation).not.toBeNull();
+        expect(document.activeElement?.textContent?.trim()).toBe('Ja, aflys');
+        (Array.from(confirmation.querySelectorAll('button')).find(
+          (button) => button.textContent?.trim() === 'Fortryd',
+        ) as HTMLButtonElement).click();
+        fixture.detectChanges();
+        expect(details.querySelector('[aria-label="Bekræft aflysning"]')).toBeNull();
+        window.innerWidth = 375;
         window.dispatchEvent(new Event('resize'));
         fixture.detectChanges();
-        expect(overlay.origin).toEqual({ x: 16, y: 120, height: 40 });
-        expect(details.style.maxWidth).toBe('343px');
-        bounds.mockReturnValue({ left: 180, top: 80, height: 40 } as DOMRect);
-        window.dispatchEvent(new Event('scroll'));
-        fixture.detectChanges();
-        expect(overlay.origin).toEqual({ x: 16, y: 80, height: 40 });
+        expect(overlay.origin).toEqual({ x: 0, y: 0 });
         expect(details.textContent).toContain('Anna Test');
         (details.querySelector('[aria-label="Luk bookinginformation"]') as HTMLButtonElement).click();
         fixture.detectChanges();
+        expect(document.activeElement).toBe(card);
       }
     } finally {
       fixture.destroy();
       window.innerWidth = originalWidth;
-      viewportWidth.mockRestore();
     }
   });
 

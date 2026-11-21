@@ -277,20 +277,24 @@
             @if (detailsOpen() && selectedId() === item.booking.id) {
               <ng-template
                 cdkConnectedOverlay
-                [cdkConnectedOverlayOrigin]="isDayView() ? phoneDetailOrigin() : bookingOrigin"
+                [cdkConnectedOverlayOrigin]="isDayView() ? phoneDetailOrigin : bookingOrigin"
                 [cdkConnectedOverlayOpen]="true"
                 [cdkConnectedOverlayPositions]="isDayView() ? phoneDetailPositions : detailPositions"
-                [cdkConnectedOverlayPush]="isDayView()"
-                [cdkConnectedOverlayViewportMargin]="8"
+                [cdkConnectedOverlayPush]="false"
+                [cdkConnectedOverlayViewportMargin]="isDayView() ? 0 : 8"
+                [cdkConnectedOverlayWidth]="isDayView() ? '100vw' : ''"
+                [cdkConnectedOverlayHeight]="isDayView() ? '100dvh' : ''"
+                [cdkConnectedOverlayHasBackdrop]="isDayView()"
                 (overlayOutsideClick)="onDetailsOutsideClick($event)"
               >
                 <section
                   id="booking-info"
                   class="booking-actions"
                   [class.phone]="isDayView()"
-                  [style.max-width.px]="isDayView() ? phoneDetailMaxWidth() : null"
                   role="dialog"
+                  [attr.aria-modal]="isDayView() ? 'true' : null"
                   aria-labelledby="selected-booking-heading"
+                  [cdkTrapFocus]="isDayView()"
                   (keydown.escape)="closeDetails()"
                 >
                   <div class="booking-actions-header">
