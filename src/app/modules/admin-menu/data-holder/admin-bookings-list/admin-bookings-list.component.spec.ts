@@ -165,6 +165,7 @@ describe('admin booking calendar', () => {
       expect(calendar.querySelectorAll('.day-column').length).toBe(1);
       expect(calendar.querySelectorAll('.available-slot').length).toBe(36);
       expect(calendar.querySelector('.day-view')).not.toBeNull();
+      expect(calendar.querySelector('.date-picker')).toBeNull();
       expect(calendar.querySelector('[aria-label="Dagskalender for bookinger"]')).not.toBeNull();
       expect(calendar.querySelector('[aria-label="Forrige dag"]')).toBeNull();
       expect(calendar.querySelector('[aria-label="Næste dag"]')).toBeNull();
@@ -226,7 +227,7 @@ describe('admin booking calendar', () => {
       window.dispatchEvent(new Event('resize'));
       fixture.detectChanges();
       expect(component.days().length).toBe(7);
-      expect(calendar.querySelector('[aria-label="Næste uge"]')).not.toBeNull();
+      expect(calendar.querySelector('.date-picker')).not.toBeNull();
       window.innerHeight = 390;
       window.matchMedia = vi.fn().mockImplementation((query: string) => ({
         matches: query === '(pointer: coarse)',
@@ -250,6 +251,82 @@ describe('admin booking calendar', () => {
       window.innerHeight = originalHeight;
       if (matchMediaDescriptor) Object.defineProperty(window, 'matchMedia', matchMediaDescriptor);
       else Reflect.deleteProperty(window, 'matchMedia');
+    }
+  });
+
+  it('navigates desktop weeks using the month calendar in normal and fullscreen views', () => {
+    const fixture = TestBed.createComponent(AdminBookingsListComponent);
+    try {
+      const component = fixture.componentInstance;
+      component.pickerMonth.set(new Date(2028, 11, 1));
+      component.selectedDay.set(new Date(2028, 11, 31));
+      component.weekStart.set(new Date(2028, 11, 25));
+      fixture.detectChanges();
+      const calendar = fixture.nativeElement.querySelector('.booking-calendar') as HTMLElement;
+      const picker = calendar.querySelector('.date-picker') as HTMLElement;
+      const dayButton = (day: number) => Array.from(picker.querySelectorAll('.date-picker-day'))
+        .find((button) => button.textContent?.trim() === String(day)) as HTMLButtonElement;
+      expect(picker.querySelector('h4')?.textContent?.trim()).toBe('december 2028');
+      expect(dayButton(31).getAttribute('aria-pressed')).toBe('true');
+      expect(picker.querySelectorAll('.in-week').length).toBe(7);
+      expect(calendar.querySelector('[aria-label="Forrige uge"]')).toBeNull();
+      expect(calendar.querySelector('[aria-label="Næste uge"]')).toBeNull();
+
+      (picker.querySelector('[aria-label="Næste måned"]') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      expect(picker.querySelector('h4')?.textContent?.trim()).toBe('januar 2029');
+      expect(component.days()[0].value).toBe('2028-12-25');
+      dayButton(1).focus();
+      dayButton(1).click();
+      fixture.detectChanges();
+      expect(component.days().map((day) => day.value)).toEqual([
+        '2029-01-01', '2029-01-02', '2029-01-03', '2029-01-04',
+        '2029-01-05', '2029-01-06', '2029-01-07',
+      ]);
+      expect(dayButton(1).getAttribute('aria-pressed')).toBe('true');
+      expect(document.activeElement).toBe(dayButton(1));
+      expect(picker.querySelectorAll('.in-week').length).toBe(7);
+
+      component.toggleFullscreen();
+      fixture.detectChanges();
+      expect(document.querySelector('.booking-calendar.fullscreen .date-picker')).toBe(picker);
+      (picker.querySelector('[aria-label="Forrige måned"]') as HTMLButtonElement).click();
+      (picker.querySelector('[aria-label="Forrige måned"]') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      expect(picker.querySelector('h4')?.textContent?.trim()).toBe('november 2028');
+      dayButton(30).click();
+      fixture.detectChanges();
+      expect(component.days()[0].value).toBe('2028-11-27');
+      (picker.querySelector('.date-picker-today') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      const today = new Date();
+      const selected = component.selectedDay();
+      expect(selected.toDateString()).toBe(today.toDateString());
+      expect(component.days().some((day) => day.value ===
+        `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`)).toBe(true);
+
+      component.pickerMonth.set(new Date(2028, 1, 1));
+      fixture.detectChanges();
+      expect(picker.querySelectorAll('.date-picker-day').length).toBe(29);
+      dayButton(29).click();
+      fixture.detectChanges();
+      expect(component.days()[0].value).toBe('2028-02-28');
+
+      fixture.componentRef.setInput('bookings', [booking]);
+      component.pickerMonth.set(new Date(2030, 0, 1));
+      fixture.detectChanges();
+      dayButton(8).click();
+      fixture.detectChanges();
+      expect(calendar.querySelector('.booking-card')?.textContent).toContain('Anna');
+      (calendar.querySelector('.booking-card') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      expect(document.querySelector('#booking-info')).not.toBeNull();
+      dayButton(15).click();
+      fixture.detectChanges();
+      expect(component.days()[0].value).toBe('2030-01-14');
+      expect(document.querySelector('#booking-info')).toBeNull();
+    } finally {
+      fixture.destroy();
     }
   });
 
@@ -355,8 +432,9 @@ describe('admin booking calendar', () => {
       dispatch('touchstart', [start]);
       dispatch('touchend', [], [touch(1, 100, 100)]);
       expect(component.days().map((day) => day.value)).toEqual(week);
-      expect(fixture.nativeElement.querySelector('[aria-label="Forrige uge"]')).not.toBeNull();
-      expect(fixture.nativeElement.querySelector('[aria-label="Næste uge"]')).not.toBeNull();
+      expect(fixture.nativeElement.querySelector('.date-picker')).not.toBeNull();
+      expect(fixture.nativeElement.querySelector('[aria-label="Forrige uge"]')).toBeNull();
+      expect(fixture.nativeElement.querySelector('[aria-label="Næste uge"]')).toBeNull();
     } finally {
       fixture.destroy();
       window.innerWidth = originalWidth;

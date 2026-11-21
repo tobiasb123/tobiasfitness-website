@@ -106,6 +106,38 @@ export class AdminBookingsListComponent {
   readonly bookingOpened = output<string>();
   readonly weekStart = signal(this.monday(new Date()));
   readonly selectedDay = signal(new Date());
+  readonly pickerMonth = signal(
+    new Date(this.selectedDay().getFullYear(), this.selectedDay().getMonth(), 1),
+  );
+  readonly pickerWeekdays = ['ma', 'ti', 'on', 'to', 'fr', 'lø', 'sø'];
+  readonly pickerMonthLabel = computed(() =>
+    new Intl.DateTimeFormat('da-DK', { month: 'long', year: 'numeric' }).format(this.pickerMonth()),
+  );
+  readonly pickerDays = computed(() => {
+    const month = this.pickerMonth();
+    const firstOffset = (month.getDay() + 6) % 7;
+    const start = this.weekStart();
+    const weekStart = this.dateValue(start);
+    const weekEnd = this.dateValue(new Date(
+      start.getFullYear(), start.getMonth(), start.getDate() + 6,
+    ));
+    const selected = this.dateValue(this.selectedDay());
+    return Array.from(
+      { length: new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate() },
+      (_, index) => {
+        const date = new Date(month.getFullYear(), month.getMonth(), index + 1);
+        const value = this.dateValue(date);
+        return {
+          date, value, day: index + 1, offset: index === 0 ? firstOffset : 0,
+          label: new Intl.DateTimeFormat('da-DK', {
+            weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+          }).format(date),
+          inWeek: value >= weekStart && value <= weekEnd,
+          selected: value === selected,
+        };
+      },
+    );
+  });
   readonly isDayView = signal(this.isPhoneViewport());
   readonly swipeDirection = signal<'next' | 'previous' | null>(null);
   readonly swipeOffset = signal(0);
@@ -270,7 +302,11 @@ export class AdminBookingsListComponent {
       this.calendarExpanded.set(false);
       this.closeDetails(false);
       if (isDayView) this.selectedDay.set(new Date());
-      else this.weekStart.set(this.monday(this.selectedDay()));
+      else {
+        const selected = this.selectedDay();
+        this.weekStart.set(this.monday(selected));
+        this.pickerMonth.set(new Date(selected.getFullYear(), selected.getMonth(), 1));
+      }
       this.isDayView.set(isDayView);
       if (restoreFocus) {
         afterNextRender(() => this.fullscreenToggle()?.nativeElement.focus(), { injector: this.injector });
@@ -357,6 +393,18 @@ export class AdminBookingsListComponent {
         (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + offset * 7),
       );
     }
+  }
+
+  changePickerMonth(offset: number): void {
+    this.pickerMonth.update(
+      (month) => new Date(month.getFullYear(), month.getMonth() + offset, 1),
+    );
+  }
+
+  selectPickerDay(date: Date): void {
+    this.closeDetails(false);
+    this.selectedDay.set(date);
+    this.weekStart.set(this.monday(date));
   }
 
   startSwipe(event: TouchEvent): void {
@@ -449,8 +497,12 @@ export class AdminBookingsListComponent {
     this.cancelSwipe();
     this.swipeDirection.set(null);
     this.closeDetails(false);
-    if (this.isDayView()) this.selectedDay.set(new Date());
-    else this.weekStart.set(this.monday(new Date()));
+    const today = new Date();
+    this.selectedDay.set(today);
+    if (!this.isDayView()) {
+      this.weekStart.set(this.monday(today));
+      this.pickerMonth.set(new Date(today.getFullYear(), today.getMonth(), 1));
+    }
   }
 
   private setSelectedBooking(booking: Booking): void {

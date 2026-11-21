@@ -11,6 +11,7 @@
   >
   <div
     class="calendar-information"
+    [class.desktop]="!isDayView()"
     [class.phone-fullscreen]="isFullscreen() && isDayView()"
     [class.collapsed]="calendarExpanded()"
     [class.resizing]="resizeReveal() !== null"
@@ -18,6 +19,7 @@
   >
   <div class="calendar-information-inner">
   <div #informationContent class="calendar-information-content">
+  <div class="calendar-information-main">
   <div class="calendar-toolbar">
     <div class="calendar-intro" [class.visually-hidden]="isFullscreen()">
       <h2 id="calendar-title" #calendarTitle tabindex="-1">Bookinger</h2>
@@ -62,12 +64,7 @@
             Vælg dato
             <input type="date" [value]="days()[0].value" (input)="selectDay($event)" />
           </label>
-        } @else {
-          <button type="button" aria-label="Forrige uge" (click)="changePeriod(-1)">‹</button>
-        }
-        <button type="button" (click)="goToToday()">I dag</button>
-        @if (!isDayView()) {
-          <button type="button" aria-label="Næste uge" (click)="changePeriod(1)">›</button>
+          <button type="button" (click)="goToToday()">I dag</button>
         }
     </div>
   </div>
@@ -94,6 +91,34 @@
       Starttidspunkter vurderes ud fra varighed og eksisterende bookinger.
       Blokerede dage og tider kan overstyres af administrator.
     </p>
+  }
+  </div>
+  @if (!isDayView()) {
+    <section class="date-picker" aria-label="Vælg uge i kalenderen">
+      <div class="date-picker-heading">
+        <button type="button" aria-label="Forrige måned" (click)="changePickerMonth(-1)">‹</button>
+        <h4 aria-live="polite">{{ pickerMonthLabel() }}</h4>
+        <button type="button" aria-label="Næste måned" (click)="changePickerMonth(1)">›</button>
+      </div>
+      <div class="date-picker-grid" role="group" aria-label="Vælg en dato for at vise ugen">
+        @for (weekday of pickerWeekdays; track $index) {
+          <span class="date-picker-weekday" aria-hidden="true">{{ weekday }}</span>
+        }
+        @for (day of pickerDays(); track day.value) {
+          <button
+            type="button"
+            class="date-picker-day"
+            [style.grid-column-start]="day.offset ? day.offset + 1 : null"
+            [class.in-week]="day.inWeek"
+            [class.selected]="day.selected"
+            [attr.aria-label]="day.label"
+            [attr.aria-pressed]="day.selected"
+            (click)="selectPickerDay(day.date)"
+          >{{ day.day }}</button>
+        }
+      </div>
+      <button type="button" class="date-picker-today" (click)="goToToday()">I dag</button>
+    </section>
   }
   </div>
   </div>
