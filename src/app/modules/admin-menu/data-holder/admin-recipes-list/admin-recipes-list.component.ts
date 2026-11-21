@@ -1,12 +1,15 @@
-import { Component, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { UserProfile } from '@models/auth/interfaces';
 import { DocumentFile } from '@models/storage';
+import { MealPrepRecipeCardComponent } from '../../../meal-prep/components/meal-prep-recipe-card/meal-prep-recipe-card.component';
 import { getRecipeReceiverUids } from '../../../meal-prep/utils/recipe-receivers.util';
 
 @Component({
   selector: 'app-admin-recipes-list',
+  imports: [MealPrepRecipeCardComponent],
   templateUrl: './admin-recipes-list.component.html',
   styleUrl: './admin-recipes-list.component.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class AdminRecipesListComponent {
   recipes = input<DocumentFile[]>([]);
@@ -31,11 +34,8 @@ export class AdminRecipesListComponent {
       return 'Alle';
     }
 
-    return uids
-      .map((uid) => {
-        const user = this.allUsers().find((item) => item.uid === uid);
-        return user ? `${user.firstName} ${user.lastName}` : 'Ukendt bruger';
-      })
-      .join(', ');
+    const user = this.allUsers().find((item) => item.uid === uids[0]);
+    const name = user ? `${user.firstName} ${user.lastName}` : 'Ukendt bruger';
+    return uids.length > 1 ? `${name} +${uids.length - 1}` : name;
   }
 }

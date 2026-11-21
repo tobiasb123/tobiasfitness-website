@@ -1,9 +1,24 @@
-import { Booking, TimePeriod } from '@models/booking/interfaces';
+import { Booking, Service, TimePeriod } from '@models/booking/interfaces';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getTimePeriods } from '../../../shared/config';
 
 const firestore = getFirestore();
 const bookingsCollection = firestore.collection('bookings');
+const servicesCollection = firestore.collection('services');
+
+export const commonGetServices = async (): Promise<Service[]> => {
+  const snapshot = await servicesCollection.get();
+  const services: Service[] = [];
+  for (const doc of snapshot.docs) {
+    const data = doc.data();
+    if (Array.isArray((data as { data?: Service[] }).data)) {
+      services.push(...(data as { data: Service[] }).data);
+    } else {
+      services.push({ ...(data as Service), id: doc.id });
+    }
+  }
+  return services;
+};
 
 export const commonGetBookings = async (): Promise<Booking[]> => {
   return await bookingsCollection.get().then((bookingSnap) => {

@@ -95,7 +95,7 @@
             <input
               type="checkbox"
               [checked]="showArchived()"
-              (change)="showArchived.set($any($event.target).checked)"
+              (change)="setShowArchived($any($event.target).checked)"
             />
             Vis arkiverede ({{ archivedCount() }})
           </label>
@@ -108,7 +108,7 @@
         <ul class="grid">
           @for (program of visiblePrograms(); track program.id) {
             <li>
-              <button type="button" class="card" (click)="openProgram(program.id)">
+              <a class="card" [href]="programUrl(program.id)" (click)="openProgram($event, program.id)">
                 <span class="card-title">{{ program.title }}</span>
                 @if (showAll()) {
                   <span class="card-owner">{{ ownerName(program) }}</span>
@@ -118,7 +118,7 @@
                 @if (program.status === 'archived') {
                   <span class="badge">Arkiveret</span>
                 }
-              </button>
+              </a>
             </li>
           }
         </ul>

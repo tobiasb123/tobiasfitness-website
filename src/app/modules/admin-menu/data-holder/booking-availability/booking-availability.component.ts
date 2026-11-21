@@ -1,5 +1,18 @@
-import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
-import { BookingAvailability } from '@models/booking/interfaces';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  OnDestroy,
+  OnInit,
+  signal,
+} from '@angular/core';
+import {
+  BookingAvailability,
+  BookingBlockRecurrence,
+  BookingDateBlock,
+} from '@models/booking/interfaces';
+import { dateBlockMatches } from '@models/booking/booking-availability';
 import { AdminFunctionsService } from '../../services/admin-functions.service';
 import { ToastService } from '../../../core/services/toast/toast.service';
 import { ContactFunctionsService } from '../../../contact/services/contact-functions/contact-functions.service';
@@ -15,30 +28,89 @@ interface EditableTimePeriod {
   styleUrl: './booking-availability.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class BookingAvailabilityComponent implements OnInit {
+export class BookingAvailabilityComponent implements OnInit, OnDestroy {
   private readonly adminFunctions = inject(AdminFunctionsService);
   private readonly contactFunctions = inject(ContactFunctionsService);
   private readonly toast = inject(ToastService);
+  private readonly today = signal(this.dateValue(new Date()));
+  private midnightTimer: ReturnType<typeof setTimeout> | undefined;
 
-  readonly weekdays = [
-    { value: 1, label: 'Mandag' },
-    { value: 2, label: 'Tirsdag' },
-    { value: 3, label: 'Onsdag' },
-    { value: 4, label: 'Torsdag' },
-    { value: 5, label: 'Fredag' },
-    { value: 6, label: 'Lørdag' },
-    { value: 0, label: 'Søndag' },
-  ];
-
-  readonly blockedDays = signal<number[]>([]);
+  readonly weekdays = ['ma', 'ti', 'on', 'to', 'fr', 'lø', 'sø'];
   readonly periods = signal<EditableTimePeriod[]>([]);
+  readonly dateBlocks = signal<BookingDateBlock[]>([]);
+  readonly selectedDates = signal<string[]>([]);
+  readonly blockMode = signal<'all-day' | 'period'>('all-day');
+  readonly blockStart = signal('');
+  readonly blockEnd = signal('');
+  readonly recurrence = signal<BookingBlockRecurrence>('none');
+  readonly calendarMonth = signal(new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  readonly monthLabel = computed(() =>
+    new Intl.DateTimeFormat('da-DK', { month: 'long', year: 'numeric' }).format(
+      this.calendarMonth(),
+    ),
+  );
+  readonly calendarDays = computed(() => {
+    const month = this.calendarMonth();
+    const offset = (month.getDay() + 6) % 7;
+    return Array.from(
+      { length: new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate() },
+      (_, index) => {
+        const date = new Date(month.getFullYear(), month.getMonth(), index + 1);
+        const value = this.dateValue(date);
+        const isToday = value === this.today();
+        const blocks = this.dateBlocks().filter((block) => dateBlockMatches(value, block));
+        const blocked = blocks.some((block) => block.timePeriod === null)
+          ? 'all-day'
+          : blocks.length
+            ? 'period'
+            : null;
+        const status =
+          blocked === 'all-day'
+            ? ', hele dagen blokeret'
+            : blocked === 'period'
+              ? ', tidsrum blokeret'
+              : '';
+        return {
+          value,
+          day: index + 1,
+          offset: index === 0 ? offset : 0,
+          blocked,
+          isToday,
+          label:
+            new Intl.DateTimeFormat('da-DK', {
+              weekday: 'long',
+              day: 'numeric',
+              month: 'long',
+              year: 'numeric',
+            }).format(date) +
+            (isToday ? ', i dag' : '') +
+            status,
+        };
+      },
+    );
+  });
   readonly isLoading = signal(true);
   readonly isLoaded = signal(false);
   readonly isSaving = signal(false);
   readonly loadError = signal('');
 
   async ngOnInit(): Promise<void> {
+    this.scheduleTodayUpdate();
     await this.loadAvailability();
+  }
+
+  ngOnDestroy(): void {
+    clearTimeout(this.midnightTimer);
+  }
+
+  private scheduleTodayUpdate(): void {
+    const now = new Date();
+    this.today.set(this.dateValue(now));
+    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    this.midnightTimer = setTimeout(
+      () => this.scheduleTodayUpdate(),
+      midnight.getTime() - now.getTime(),
+    );
   }
 
   async loadAvailability(): Promise<void> {
@@ -47,13 +119,23 @@ export class BookingAvailabilityComponent implements OnInit {
 
     try {
       const availability = await this.contactFunctions.getBookingAvailability();
-      this.blockedDays.set([...availability.blockedDays]);
       this.periods.set(
         availability.timePeriods.map((period) => ({
           start: this.formatTime(period.start.hour, period.start.minute),
           end: this.formatTime(period.end.hour, period.end.minute),
         })),
       );
+      this.dateBlocks.set([
+        ...availability.blockedDays.map(
+          (day): BookingDateBlock => ({
+            date: `1970-01-${String(day + 4).padStart(2, '0')}`,
+            timePeriod: null,
+            recurrence: 'weekly',
+          }),
+        ),
+        ...(availability.dateBlocks ?? []),
+      ]);
+      this.selectedDates.set([]);
       this.isLoaded.set(true);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Bookingstiderne kunne ikke hentes';
@@ -64,13 +146,85 @@ export class BookingAvailabilityComponent implements OnInit {
     }
   }
 
-  toggleBlockedDay(day: number, event: Event): void {
-    const checked = (event.target as HTMLInputElement).checked;
-    this.blockedDays.update((days) =>
-      checked
-        ? [...days, day].sort((first, second) => first - second)
-        : days.filter((value) => value !== day),
+  changeMonth(offset: number): void {
+    this.calendarMonth.update(
+      (month) => new Date(month.getFullYear(), month.getMonth() + offset, 1),
     );
+  }
+
+  toggleDate(date: string): void {
+    this.selectedDates.update((dates) =>
+      dates.includes(date) ? dates.filter((value) => value !== date) : [...dates, date].sort(),
+    );
+  }
+
+  setBlockMode(event: Event): void {
+    this.blockMode.set(
+      (event.target as HTMLSelectElement).value === 'period' ? 'period' : 'all-day',
+    );
+  }
+
+  setRecurrence(event: Event): void {
+    const value = (event.target as HTMLSelectElement).value;
+    if (value === 'none' || value === 'weekly' || value === 'monthly' || value === 'yearly') {
+      this.recurrence.set(value);
+    }
+  }
+
+  setBlockTime(field: 'start' | 'end', event: Event): void {
+    const value = (event.target as HTMLInputElement).value;
+    (field === 'start' ? this.blockStart : this.blockEnd).set(value);
+  }
+
+  addDateBlocks(): void {
+    if (!this.selectedDates().length) {
+      this.toast.open('Vælg mindst én dato.', 'error');
+      return;
+    }
+    if (
+      this.blockMode() === 'period' &&
+      !this.arePeriodsValid([{ start: this.blockStart(), end: this.blockEnd() }])
+    ) {
+      this.toast.open('Kontrollér det blokerede tidsrum.', 'error');
+      return;
+    }
+    const timePeriod =
+      this.blockMode() === 'all-day'
+        ? null
+        : {
+            start: this.parseTime(this.blockStart()),
+            end: this.parseTime(this.blockEnd()),
+          };
+    this.dateBlocks.update((blocks) => [
+      ...blocks,
+      ...this.selectedDates().map((date) => ({ date, timePeriod, recurrence: this.recurrence() })),
+    ]);
+    this.selectedDates.set([]);
+  }
+
+  blockLabel(block: BookingDateBlock): string {
+    const recurrence = block.recurrence ?? 'none';
+    const labels: Record<BookingBlockRecurrence, string> = {
+      none: 'Gentages ikke',
+      weekly: 'Hver uge',
+      monthly: 'Hver måned',
+      yearly: 'Hvert år',
+    };
+    const date = new Date(`${block.date}T00:00:00Z`);
+    const dateLabel = new Intl.DateTimeFormat(
+      'da-DK',
+      recurrence === 'weekly'
+        ? { weekday: 'long', timeZone: 'UTC' }
+        : { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' },
+    ).format(date);
+    const time = block.timePeriod
+      ? `${this.formatTime(block.timePeriod.start.hour, block.timePeriod.start.minute)}–${this.formatTime(block.timePeriod.end.hour, block.timePeriod.end.minute)}`
+      : 'Hele dagen';
+    return `${dateLabel} · ${time} · ${labels[recurrence]}`;
+  }
+
+  private dateValue(date: Date): string {
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
   }
 
   updatePeriod(index: number, field: keyof EditableTimePeriod, event: Event): void {
@@ -109,6 +263,10 @@ export class BookingAvailabilityComponent implements OnInit {
     this.periods.update((periods) => periods.filter((_, periodIndex) => periodIndex !== index));
   }
 
+  removeDateBlock(index: number): void {
+    this.dateBlocks.update((blocks) => blocks.filter((_, i) => i !== index));
+  }
+
   async saveAvailability(): Promise<void> {
     if (this.isSaving()) {
       return;
@@ -121,9 +279,14 @@ export class BookingAvailabilityComponent implements OnInit {
       );
       return;
     }
+    if (this.selectedDates().length) {
+      this.toast.open('Tilføj de valgte datoer, før du gemmer.', 'error');
+      return;
+    }
 
     const availability: BookingAvailability = {
-      blockedDays: this.blockedDays(),
+      blockedDays: [],
+      dateBlocks: this.dateBlocks(),
       timePeriods: periods.map((period) => ({
         start: this.parseTime(period.start),
         end: this.parseTime(period.end),

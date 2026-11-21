@@ -1,8 +1,20 @@
-import { Component, computed, effect, input, output, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  input,
+  output,
+  signal,
+} from '@angular/core';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
-import { DEFAULT_BLOCKED_DAYS } from '@models/booking/booking-availability';
-import { formatTimePeriodOption } from '@models/booking/booking-time-options';
-import { BookedSlot } from '@models/booking/interfaces';
+import {
+  DEFAULT_BLOCKED_DAYS,
+  dateBlockMatches,
+  isDateBlocked,
+  periodsOverlap,
+} from '@models/booking/booking-availability';
+import { BookedSlot, BookingDateBlock } from '@models/booking/interfaces';
 
 interface CalendarDay {
   value: string;
@@ -22,6 +34,7 @@ interface TimeOptionItem {
   imports: [ReactiveFormsModule],
   templateUrl: './contact-schedule-step.component.html',
   styleUrl: './contact-schedule-step.component.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ContactScheduleStepComponent {
   active = input(false);
@@ -30,6 +43,7 @@ export class ContactScheduleStepComponent {
   hourOptions = input<string[]>([]);
   blockedWeekdays = input<number[]>(DEFAULT_BLOCKED_DAYS);
   bookedSlots = input<BookedSlot[]>([]);
+  dateBlocks = input<BookingDateBlock[]>([]);
   dateControl = input.required<FormControl<string | null>>();
   timeControl = input.required<FormControl<string | null>>();
 
@@ -37,7 +51,6 @@ export class ContactScheduleStepComponent {
 
   private readonly minimumDateValue = this.toDateValue(this.addDays(new Date(), 2));
   readonly calendarOpen = signal(false);
-  readonly timeMenuOpen = signal(false);
   readonly calendarMonth = signal(this.monthStart(this.parseDateValue(this.minimumDateValue)));
   readonly weekDays = ['ma', 'ti', 'on', 'to', 'fr', 'lø', 'sø'];
   readonly monthLabel = computed(() =>
@@ -47,30 +60,44 @@ export class ContactScheduleStepComponent {
   );
   readonly calendarDays = computed(() => this.buildCalendarDays(this.calendarMonth()));
 
-  readonly bookedTimesForSelectedDate = computed(() => {
-    const dateVal = this.selectedDate();
-    if (!dateVal) {
-      return new Set<string>();
-    }
-    const booked = this.bookedSlots()
-      .filter((slot) => slot.date === dateVal && slot.timePeriod)
-      .map((slot) => formatTimePeriodOption(slot.timePeriod));
-    return new Set<string>(booked);
-  });
-
   readonly timeOptionItems = computed<TimeOptionItem[]>(() => {
-    const bookedSet = this.bookedTimesForSelectedDate();
-    return this.hourOptions().map((hour) => ({
-      value: hour,
-      isBooked: bookedSet.has(hour),
-    }));
+    const date = this.selectedDate();
+    return this.hourOptions().map((hour) => {
+      const [start, end] = hour.split(' - ').map((time) => {
+        const [hour, minute] = time.split(':');
+        return { hour, minute };
+      });
+      return {
+        value: hour,
+        isBooked:
+          (date !== null &&
+            this.bookedSlots().some(
+              (slot) =>
+                slot.date === date && !!slot.timePeriod &&
+                periodsOverlap({ start, end }, slot.timePeriod),
+            )) ||
+          (date !== null && isDateBlocked(date, { start, end }, this.dateBlocks())),
+      };
+    });
   });
+  readonly availableTimeOptions = computed(() =>
+    this.timeOptionItems().filter((option) => !option.isBooked),
+  );
 
   constructor() {
-    effect(() => {
-      // Sync dateControl with internal signal
+    effect((onCleanup) => {
       const control = this.dateControl();
       this.selectedDate.set(control.value);
+      const subscription = control.valueChanges.subscribe((value) => this.selectedDate.set(value));
+      onCleanup(() => subscription.unsubscribe());
+    });
+    effect(() => {
+      const date = this.selectedDate();
+      const availableOptions = this.availableTimeOptions();
+      const control = this.timeControl();
+      if (date && control.value && !availableOptions.some((option) => option.value === control.value)) {
+        control.setValue(null);
+      }
     });
   }
 
@@ -118,22 +145,17 @@ export class ContactScheduleStepComponent {
     this.calendarOpen.set(false);
   }
 
-  toggleTimeMenu(): void {
-    this.timeMenuOpen.update((open) => !open);
-  }
-
-  closeTimeMenu(): void {
-    this.timeMenuOpen.set(false);
-  }
-
-  selectTime(time: string, isBooked = false): void {
-    if (isBooked) {
+  selectTime(time: string): void {
+    if (
+      this.isBooking() ||
+      !this.selectedDate() ||
+      !this.availableTimeOptions().some((option) => option.value === time)
+    ) {
       return;
     }
 
     this.timeControl().setValue(time);
     this.timeControl().markAsTouched();
-    this.closeTimeMenu();
   }
 
   goToPreviousMonth(): void {
@@ -157,7 +179,10 @@ export class ContactScheduleStepComponent {
 
     // If currently selected time is booked on the newly selected date, clear it
     const currentTime = this.timeControl().value;
-    if (currentTime && this.bookedTimesForSelectedDate().has(currentTime)) {
+    if (
+      currentTime &&
+      this.timeOptionItems().some((option) => option.value === currentTime && option.isBooked)
+    ) {
       this.timeControl().setValue(null);
     }
 
@@ -186,7 +211,12 @@ export class ContactScheduleStepComponent {
         value,
         day: date.getDate(),
         inCurrentMonth: date.getMonth() === month.getMonth(),
-        disabled: value < this.minimumDateValue || this.blockedWeekdays().includes(date.getDay()),
+        disabled:
+          value < this.minimumDateValue ||
+          this.blockedWeekdays().includes(date.getDay()) ||
+          this.dateBlocks().some(
+            (block) => block.timePeriod === null && dateBlockMatches(value, block),
+          ),
         label: `${dayName} ${date.getDate()}. ${new Intl.DateTimeFormat('da-DK', {
           month: 'long',
           year: 'numeric',

@@ -71,6 +71,8 @@ describe('TrainingProgramComponent', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    sessionStorage.removeItem('training-program-overview');
+    service.getAllPrograms.mockResolvedValue([]);
     profile.set(adminUser);
 
     await TestBed.configureTestingModule({
@@ -92,6 +94,11 @@ describe('TrainingProgramComponent', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    sessionStorage.removeItem('training-program-overview');
   });
 
   it('shows an accessible switch below the Mine programmer tab', () => {
@@ -163,6 +170,102 @@ describe('TrainingProgramComponent', () => {
     await historyNavigation(() => fixture.nativeElement.querySelector('.toggle-all').click());
     expect(TestBed.inject(Router).url).toBe('/');
     expect(fixture.nativeElement.querySelector('.card')).not.toBeNull();
+  });
+
+  it('uses a document navigation on iPhone and restores the admin overview settings', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone)');
+    fixture.destroy();
+    fixture = TestBed.createComponent(TrainingProgramComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.componentInstance.programs.set([program('program-1')]);
+    fixture.componentInstance.showAll.set(true);
+    fixture.componentInstance.showArchived.set(true);
+    fixture.detectChanges();
+
+    const card: HTMLAnchorElement = fixture.nativeElement.querySelector('.card');
+    expect(card.getAttribute('href')).toContain('program=program-1');
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+    let intercepted = true;
+    card.addEventListener('click', (click) => {
+      intercepted = click.defaultPrevented;
+      click.preventDefault();
+    }, { once: true });
+    card.dispatchEvent(event);
+    expect(intercepted).toBe(false);
+    expect(sessionStorage.getItem('training-program-overview')).toContain('program=program-1');
+
+    fixture.destroy();
+    service.getAllPrograms.mockResolvedValue([program('program-1')]);
+    await TestBed.inject(Router).navigateByUrl('/?program=program-1');
+    fixture = TestBed.createComponent(TrainingProgramComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.showAll()).toBe(true);
+    expect(fixture.componentInstance.showArchived()).toBe(true);
+    expect(service.getAllPrograms).toHaveBeenCalled();
+    expect(fixture.nativeElement.querySelector('app-training-sheet')).not.toBeNull();
+  });
+
+  it('updates saved iPhone overview preferences when the filters change', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone)');
+    sessionStorage.setItem(
+      'training-program-overview',
+      'user=admin&program=program-1&all=1&archived=1',
+    );
+    fixture.destroy();
+    fixture = TestBed.createComponent(TrainingProgramComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    await fixture.componentInstance.toggleAllPrograms();
+    fixture.componentInstance.setShowArchived(false);
+    const saved = new URLSearchParams(sessionStorage.getItem('training-program-overview') ?? '');
+    expect(saved.get('all')).toBe('0');
+    expect(saved.get('archived')).toBe('0');
+  });
+
+  it('uses browser back for an iPhone program opened from the overview', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone)');
+    vi.spyOn(document, 'referrer', 'get').mockReturnValue(`${window.location.origin}/`);
+    vi.spyOn(window.history, 'length', 'get').mockReturnValue(2);
+    sessionStorage.setItem(
+      'training-program-overview',
+      'user=admin&program=program-1&all=0&archived=0',
+    );
+    fixture.destroy();
+    await TestBed.inject(Router).navigateByUrl('/?program=program-1');
+    fixture = TestBed.createComponent(TrainingProgramComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const back = vi.spyOn(TestBed.inject(Location), 'back');
+    fixture.componentInstance.closeProgram();
+    expect(back).toHaveBeenCalledOnce();
+  });
+
+  it('falls back to in-app navigation with an error when iPhone storage is unavailable', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone)');
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Storage blocked', 'SecurityError');
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    fixture.destroy();
+    fixture = TestBed.createComponent(TrainingProgramComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.componentInstance.programs.set([program('program-1')]);
+    fixture.detectChanges();
+
+    fixture.nativeElement.querySelector('.card').click();
+    await fixture.whenStable();
+    expect(TestBed.inject(Router).parseUrl(TestBed.inject(Router).url).queryParams['program'])
+      .toBe('program-1');
+    expect(toast.open).toHaveBeenCalledWith(
+      'Kunne ikke gemme programoversigtens indstillinger',
+      'error',
+    );
   });
 
   it('shows an unavailable message for an unknown program', async () => {

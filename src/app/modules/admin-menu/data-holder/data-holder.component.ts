@@ -5,6 +5,7 @@ import {
   OnDestroy,
   OnInit,
   signal,
+  viewChild,
   WritableSignal,
 } from '@angular/core';
 import { RouterModule } from '@angular/router';
@@ -57,6 +58,8 @@ export class DataHolderComponent implements OnInit, OnDestroy {
   searchQuery = signal('');
   activeView = signal<AdminView>('Profiler');
   bookingTab = signal<BookingTab>('appointments');
+  profileEditorOpen = signal(false);
+  private readonly bookingCalendar = viewChild(AdminBookingsListComponent);
 
   public bookings: WritableSignal<Booking[]> = signal([]);
   public recipes: WritableSignal<DocumentFile[]> = signal([]);
@@ -142,8 +145,7 @@ export class DataHolderComponent implements OnInit, OnDestroy {
 
   openUserEditor(uid: string): void {
     this.selectUser(uid);
-    // wait for the editor modal to render into the DOM before toggling it active
-    setTimeout(() => this.openEditer());
+    this.openEditer();
   }
 
   selectRecipe(recipeId: string): void {
@@ -167,22 +169,25 @@ export class DataHolderComponent implements OnInit, OnDestroy {
     return !!selectedRecipe && (!selectedRecipe.uid || selectedRecipe.uid === 'all');
   }
 
-  editer = document.getElementsByClassName('editer');
   openEditer() {
     if (this.selectedRecipe()) {
       this.recipeEditorOpen.set(true);
       return;
     }
 
-    if (this.editer[0].lastChild) {
-      let children = this.editer[0].children;
-      for (let index = 0; index < children.length; index++) {
-        const element = children[index] as Element;
-        if (!element.classList.contains('active')) {
-          element.classList.add('active');
-        }
-      }
+    if (this.selectedUser()) {
+      this.profileEditorOpen.set(true);
     }
+  }
+
+  onUserSaved(user: UserProfile): void {
+    this.adminFacade.updateUser(user);
+    this.selectedUser.set(user);
+  }
+
+  onUserEditorClosed(): void {
+    this.profileEditorOpen.set(false);
+    this.bookingCalendar()?.focusCalendar();
   }
 
   onSearchInput(event: Event): void {

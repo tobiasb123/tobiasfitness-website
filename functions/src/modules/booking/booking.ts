@@ -11,12 +11,16 @@ import { DocumentReference, getFirestore } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';
 import {
   getBlockedDays,
+  getDateBlocks,
   getTimePeriods as getTimePeriodsConfig,
 } from '../../shared/config/config.shared';
+import { isDateBlocked } from '../../../../models/booking/booking-availability';
 import { createAdminEndpoint, createAuthEndpoint, createPublicEndpoint } from '../../shared/http';
 import { getUser } from '../auth/common/auth.common';
 import { sendMail } from '../mail/common/mail.common';
-import { commonGetBookings, doesPeriodMatch } from './common/booking.common';
+import { commonGetBookings, commonGetServices } from './common/booking.common';
+import { createScheduledBooking } from './common/booking-schedule.common';
+import { createCalendarFeed } from './common/calendar-feed.common';
 import moment = require('moment-timezone');
 
 const firestore = getFirestore();
@@ -29,9 +33,11 @@ export const getBookings = createAuthEndpoint(async (req, res) => {
 });
 
 export const getAvailability = createPublicEndpoint(async (req, res) => {
-  const [timePeriods, blockedDays] = await Promise.all([getTimePeriodsConfig(), getBlockedDays()]);
+  const [timePeriods, blockedDays, dateBlocks] = await Promise.all([
+    getTimePeriodsConfig(), getBlockedDays(), getDateBlocks(),
+  ]);
 
-  const availability: BookingAvailability = { blockedDays, timePeriods };
+  const availability: BookingAvailability = { blockedDays, timePeriods, dateBlocks };
   res.json(availability);
 });
 
@@ -49,12 +55,39 @@ export const getBookedSlots = createPublicEndpoint(async (req, res) => {
   res.json(slots);
 });
 
+export const getCalendarFeed = createPublicEndpoint(async (req, res) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.set('Allow', 'GET, HEAD');
+    res.status(405).send('Method Not Allowed');
+    return;
+  }
+  const bookings = await commonGetBookings();
+  let feed: string;
+  try {
+    feed = createCalendarFeed(bookings, new Date());
+  } catch (error) {
+    console.error('Kalenderfeedet kunne ikke genereres', error);
+    throw new HttpsError('internal', 'Kalenderfeedet kunne ikke genereres');
+  }
+  res.set('Content-Type', 'text/calendar; charset=utf-8');
+  res.set('Cache-Control', 'no-cache');
+  res.set('X-Robots-Tag', 'noindex, nofollow');
+  if (req.method === 'HEAD') {
+    res.end();
+    return;
+  }
+  res.send(feed);
+});
+
 export const newBooking = createAuthEndpoint(async (req, res, user) => {
   const userProfile = await getUser(user.uid);
   const data = req.body as BookingBase;
   const currentDate = moment();
-  const chosenDate = moment(data.date);
+  const chosenDate = moment(data.date, 'YYYY-MM-DD', true);
 
+  if (!chosenDate.isValid()) {
+    throw new HttpsError('invalid-argument', 'Den valgte dato er ugyldig');
+  }
   if (chosenDate.diff(currentDate, 'days') < 2) {
     throw new HttpsError('out-of-range', 'Du kan tidligst booke 2 dage efter nuværende dato');
   }
@@ -81,15 +114,9 @@ export const newBooking = createAuthEndpoint(async (req, res, user) => {
     throw new HttpsError('unavailable', 'Den valgte dag er ikke tilladt');
   }
 
-  const bookings = await commonGetBookings();
-  const bookingExists = bookings.some((booking) => {
-    const bookingDate = moment(booking.date);
-    const periodMatches = doesPeriodMatch(chosenTimePeriod, booking.timePeriod);
-    return bookingDate.isSame(chosenDate) && periodMatches;
-  });
-
-  if (bookingExists) {
-    throw new HttpsError('already-exists', 'Dette tidsrum er ikke tilgængeligt');
+  const dateBlocks = await getDateBlocks();
+  if (isDateBlocked(data.date, chosenTimePeriod, dateBlocks)) {
+    throw new HttpsError('unavailable', 'Dette tidsrum er ikke tilgængeligt');
   }
 
   const abortBooking = async (booking: DocumentReference): Promise<void> => {
@@ -106,8 +133,8 @@ export const newBooking = createAuthEndpoint(async (req, res, user) => {
   const accountManagementUrl =
     'https://tobiasbastholmfitness.dk/account-management#bookings-section';
 
-  const booking = await bookingsCollection
-    .add(data)
+  const bookingDoc = await createScheduledBooking(data);
+  const booking = await Promise.resolve(bookingDoc)
     .then(async (bookingDoc) => {
       return sendMail(
         data.email,
@@ -189,24 +216,7 @@ export const newBooking = createAuthEndpoint(async (req, res, user) => {
 });
 
 export const getServices = createPublicEndpoint(async (req, res) => {
-  const servicesSnap = await servicesCollection.get();
-  const services: Service[] = [];
-
-  for (const serviceDoc of servicesSnap.docs) {
-    const rawData = serviceDoc.data();
-
-    if (Array.isArray((rawData as { data?: Service[] }).data)) {
-      services.push(...(rawData as { data: Service[] }).data);
-      continue;
-    }
-
-    services.push({
-      ...(rawData as Service),
-      id: serviceDoc.id,
-    });
-  }
-
-  res.json(services);
+  res.json(await commonGetServices());
 });
 
 export const updateService = createAdminEndpoint(async (req, res) => {

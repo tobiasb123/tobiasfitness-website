@@ -80,14 +80,24 @@
       @for (option of sectionOptions; track option.value) {
         <h4 class="section-title">{{ option.label }}</h4>
 
+        <div
+          class="section-items"
+          cdkDropList
+          [cdkDropListData]="option.value"
+          (cdkDropListDropped)="dropExercise($event)"
+        >
         @for (group of exercises.controls; track group.controls.id.value; let i = $index) {
           @if (group.controls.section.value === option.value) {
-            <fieldset class="exercise" [formGroupName]="i">
+            <fieldset class="exercise" [formGroupName]="i" cdkDrag cdkDragLockAxis="y">
               <legend>{{ group.controls.name.value }}</legend>
 
+              @if (isExpanded(group.controls.id.value)) {
               <div class="exercise-body">
                 @if (group.controls.imageUrl.value) {
-                  <img [src]="group.controls.imageUrl.value" [alt]="group.controls.name.value" />
+                  <img
+                    [src]="group.controls.imageUrl.value"
+                    [alt]="group.controls.name.value"
+                  />
                 }
                 <div class="exercise-fields">
                   <div class="field">
@@ -227,31 +237,65 @@
                   </div>
                 </div>
               </div>
+              } @else {
+                <div class="exercise-body summary">
+                  @if (group.controls.imageUrl.value) {
+                    <img
+                      class="thumb"
+                      [src]="group.controls.imageUrl.value"
+                      [alt]="group.controls.name.value"
+                    />
+                  }
+                  <dl class="summary-values">
+                    <div>
+                      <dt>{{ repsLabel(group.controls.intensityUnit.value, group.controls.repsType.value) }}</dt>
+                      <dd>{{ group.controls.reps.value || '–' }}</dd>
+                    </div>
+                    <div>
+                      <dt>Sæt</dt>
+                      <dd>{{ group.controls.sets.value || '–' }}</dd>
+                    </div>
+                    <div>
+                      <dt>{{ intensityLabel(group.controls.intensityUnit.value) }}</dt>
+                      <dd>
+                        @if (group.controls.intensityUnit.value === 'bodyweight') {
+                          Kropsvægt
+                        } @else {
+                          {{ group.controls.intensity.value || '–' }}{{ group.controls.intensityUnit.value === 'time' ? '/10' : '' }}
+                        }
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+              }
 
               <div class="actions">
                 <button
                   type="button"
                   class="btn"
-                  [disabled]="isFirstInSection(i)"
-                  [attr.aria-label]="'Flyt ' + group.controls.name.value + ' op'"
-                  (click)="moveExercise(i, -1)"
+                  [attr.aria-expanded]="isExpanded(group.controls.id.value)"
+                  [attr.aria-label]="
+                    (isExpanded(group.controls.id.value) ? 'Skjul detaljer for ' : 'Vis detaljer for ') +
+                    group.controls.name.value
+                  "
+                  (click)="toggleExpanded(group.controls.id.value)"
                 >
-                  ↑ Op
+                  {{ isExpanded(group.controls.id.value) ? 'Skjul' : 'Vis mere' }}
                 </button>
                 <button
                   type="button"
-                  class="btn"
-                  [disabled]="isLastInSection(i)"
-                  [attr.aria-label]="'Flyt ' + group.controls.name.value + ' ned'"
-                  (click)="moveExercise(i, 1)"
+                  class="btn drag-handle"
+                  cdkDragHandle
+                  [attr.aria-label]="'Træk for at flytte ' + group.controls.name.value"
                 >
-                  ↓ Ned
+                  ⠿ Flyt
                 </button>
                 <button type="button" class="btn danger" (click)="removeExercise(i)">Fjern</button>
               </div>
             </fieldset>
           }
         }
+        </div>
       }
 
       @if (exercises.length === 0) {
@@ -273,13 +317,41 @@
 
   <h3>Alle programmer</h3>
 
+  <div class="program-filters">
+    <div class="field">
+      <label for="program-search">Søg (bruger, programnavn eller antal øvelser)</label>
+      <input
+        id="program-search"
+        type="search"
+        [value]="programSearch()"
+        (input)="programSearch.set($any($event.target).value)"
+      />
+    </div>
+    <div class="field">
+      <label for="program-sort">Sortér efter</label>
+      <select
+        id="program-sort"
+        [value]="programSort()"
+        (change)="programSort.set($any($event.target).value)"
+      >
+        @for (option of programSortOptions; track option.value) {
+          <option [value]="option.value" [selected]="programSort() === option.value">
+            {{ option.label }}
+          </option>
+        }
+      </select>
+    </div>
+  </div>
+
   @if (loading()) {
     <p class="loading-description">Henter programmer…</p>
   } @else if (programs().length === 0) {
     <p>Ingen programmer oprettet endnu.</p>
+  } @else if (visiblePrograms().length === 0) {
+    <p>Ingen programmer matcher søgningen.</p>
   } @else {
     <ul class="list">
-      @for (program of programs(); track program.id) {
+      @for (program of visiblePrograms(); track program.id) {
         <li class="item">
           <div class="meta">
             <strong>{{ program.title }}</strong>
@@ -369,6 +441,10 @@
                 [checked]="selectedIds().includes(item.id)"
                 (change)="toggleSelected(item.id)"
               />
+              @let order = selectedIds().indexOf(item.id);
+              @if (order !== -1) {
+                <span class="order-badge" aria-hidden="true">{{ order + 1 }}</span>
+              }
               <img [src]="item.fileUrl" alt="" loading="lazy" />
               <span class="meta">
                 <strong>{{ item.exercise?.name }}</strong>

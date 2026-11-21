@@ -1,5 +1,7 @@
 import { TimePeriod } from './interfaces';
 
+export const ADMIN_CALENDAR_BOOKING_DURATIONS = [30, 60, 90, 120] as const;
+
 export const BOOKING_TIME_OPTIONS: string[] = [
   '09:00 - 10:00',
   '11:00 - 12:00',

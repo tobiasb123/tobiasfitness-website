@@ -20,7 +20,7 @@
     box-shadow 0.2s ease,
     background-color 0.2s ease;
 
-  &:hover {
+  &:hover:not(.selected):not([aria-pressed='true']) {
     transform: translateY(-1px);
     background: #1d4ed8;
     box-shadow: 0 10px 20px rgba(37, 99, 235, 0.24);
@@ -28,6 +28,7 @@
 
   &:active {
     transform: translateY(0);
+    background: #2563eb;
     box-shadow: 0 6px 14px rgba(37, 99, 235, 0.2);
   }
 }

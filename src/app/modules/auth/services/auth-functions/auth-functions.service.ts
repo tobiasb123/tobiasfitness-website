@@ -151,4 +151,10 @@ export class AuthFunctionsService {
 
     return updatedProfile;
   }
+
+  public syncUpdatedProfile(profile: UserProfile): void {
+    if (this.currentUserProfile()?.uid === profile.uid) {
+      this.authFacade.setAuthProfile(profile);
+    }
+  }
 }

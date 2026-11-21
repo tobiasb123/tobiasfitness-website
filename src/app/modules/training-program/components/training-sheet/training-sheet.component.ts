@@ -67,6 +67,7 @@ export class TrainingSheetComponent {
       Validators.required,
       Validators.pattern(this.isTimeExercise(exercise) ? INTENSITY_RATING_PATTERN : INTENSITY_VALUE_PATTERN),
     ]);
+    this.weightControl.updateValueAndValidity();
     this.weightControl.setValue(parseIntensity(exercise.intensity).value);
     this.weightControl.markAsUntouched();
   }
@@ -102,7 +103,7 @@ export class TrainingSheetComponent {
   }
 
   saveEdit(exercise: TrainingExercise): void {
-    const value = this.weightControl.value.trim();
+    const value = String(this.weightControl.value).trim();
     const unit = parseIntensity(exercise.intensity).unit;
 
     if (this.weightControl.invalid || (unit !== 'kg' && unit !== 'time')) {

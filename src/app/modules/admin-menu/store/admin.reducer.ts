@@ -12,6 +12,7 @@ import {
   loadUsersAction,
   loadUsersFailAction,
   loadUsersSuccessAction,
+  updateUserSuccessAction,
 } from './admin.actions';
 
 export type AdminBookingCommandType = 'edit' | 'delete' | null;
@@ -60,6 +61,7 @@ export const adminReducer = createReducer(
     loading: false,
     error: action.error,
   })),
+  on(updateUserSuccessAction, (state, { user }) => adminAdapter.upsertOne(user, state)),
   on(editBookingRequestAction, (state) => ({
     ...state,
     commandLoading: true,

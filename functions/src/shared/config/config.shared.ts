@@ -1,4 +1,4 @@
-import { BookingAvailability, TimePeriod } from '@models/booking/interfaces';
+import { BookingAvailability, BookingDateBlock, TimePeriod } from '@models/booking/interfaces';
 import { getFirestore } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/https';
 import { Config } from './interfaces/config.interface';
@@ -40,13 +40,27 @@ export const getBlockedDays = async (): Promise<number[]> => {
   return config.data ?? [];
 };
 
+export const getDateBlocks = async (): Promise<BookingDateBlock[]> => {
+  const doc = await configCollection.doc('booking-date-blocks').get();
+  if (!doc.exists) {
+    return [];
+  }
+  const config = doc.data() as Config<BookingDateBlock[]>;
+  if (!Array.isArray(config.data)) {
+    throw new HttpsError('internal', 'De blokerede datoer kunne ikke hentes');
+  }
+  return config.data;
+};
+
 export const setBookingAvailability = async ({
   blockedDays,
   timePeriods,
+  dateBlocks,
 }: BookingAvailability): Promise<void> => {
   const batch = firestore.batch();
   batch.set(configCollection.doc('blocked-days'), { data: blockedDays });
   batch.set(configCollection.doc('time-periods'), { data: timePeriods });
+  batch.set(configCollection.doc('booking-date-blocks'), { data: dateBlocks });
 
   await batch.commit().catch(() => {
     throw new HttpsError('internal', 'Bookingstiderne blev ikke gemt på grund af en ukendt fejl');

@@ -1,5 +1,19 @@
 @use '../measurement-choice';
 
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.panel,
+.form,
+.exercise,
+.item {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .panel {
   display: grid;
   gap: 18px;
@@ -66,6 +80,9 @@
   input,
   textarea,
   select {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
     padding: 10px 12px;
     border: 1px solid #94a3b8;
     border-radius: 10px;
@@ -116,6 +133,31 @@
   }
 }
 
+.section-items {
+  display: grid;
+  gap: 12px;
+}
+
+.drag-handle {
+  cursor: grab;
+  touch-action: none;
+}
+
+.cdk-drag-preview {
+  box-sizing: border-box;
+  border-radius: 14px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25);
+}
+
+.cdk-drag-placeholder {
+  opacity: 0.3;
+}
+
+.cdk-drag-animating,
+.section-items.cdk-drop-list-dragging .exercise:not(.cdk-drag-placeholder) {
+  transition: transform 200ms ease;
+}
+
 .exercise-body {
   display: grid;
   grid-template-columns: 160px 1fr;
@@ -125,6 +167,34 @@
     width: 160px;
     height: auto;
     border-radius: 10px;
+  }
+}
+
+.exercise-body.summary {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+
+  img.thumb {
+    width: 56px;
+    height: 56px;
+    object-fit: cover;
+  }
+}
+
+.summary-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin: 0;
+
+  dt {
+    color: #475569;
+    font-size: 0.8rem;
+  }
+
+  dd {
+    margin: 0;
+    font-weight: 600;
   }
 }
 
@@ -171,33 +241,49 @@
   }
 }
 
+.program-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
 .list {
   display: grid;
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 14px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .item {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 16px;
-  border: 1px solid #dbe3ec;
-  border-radius: 14px;
-  background: #fff;
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 18px;
+  border: 1px solid #cfe8ff;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #f8fbff 0%, #e9f5ff 100%);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
+  user-select: none;
 
   .meta {
     display: grid;
     gap: 2px;
 
+    strong {
+      font-family: Merriweather, serif;
+      font-size: 1.05rem;
+    }
+
     span {
       color: #475569;
       font-size: 0.85rem;
     }
+  }
+
+  .actions {
+    margin-top: 6px;
   }
 }
 
@@ -261,7 +347,8 @@
 
 .picker-list {
   display: grid;
-  gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 12px;
   margin: 0;
   padding: 0;
   overflow: auto;
@@ -269,17 +356,23 @@
 }
 
 .picker-item {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  padding: 8px 12px;
-  border: 1px solid #dbe3ec;
-  border-radius: 12px;
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 14px;
+  border: 1px solid #cfe8ff;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #f8fbff 0%, #e9f5ff 100%);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
   cursor: pointer;
+  user-select: none;
 
   &:has(input:checked) {
     border-color: #2563eb;
-    background: #eff6ff;
+    background: #dbeafe;
   }
 
   &:has(input:focus-visible) {
@@ -287,20 +380,42 @@
   }
 
   input {
-    width: 18px;
-    height: 18px;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+  }
+
+  .order-badge {
+    position: absolute;
+    top: 22px;
+    left: 22px;
+    display: grid;
+    width: 28px;
+    height: 28px;
+    place-items: center;
+    border-radius: 50%;
+    background: #1d4ed8;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.3);
+    color: #fff;
+    font-size: 0.85rem;
+    font-weight: 700;
   }
 
   img {
-    width: 64px;
-    height: 64px;
-    border-radius: 8px;
+    width: 100%;
+    height: 110px;
+    border-radius: 10px;
     object-fit: cover;
   }
 
   .meta {
     display: grid;
     gap: 2px;
+
+    strong {
+      font-family: Merriweather, serif;
+    }
 
     span {
       color: #475569;
@@ -310,6 +425,18 @@
 }
 
 @media (max-width: 700px) {
+  .panel {
+    padding: 14px;
+  }
+
+  .form {
+    padding: 12px;
+  }
+
+  .picker {
+    flex-wrap: wrap;
+  }
+
   .row,
   .row.two {
     grid-template-columns: 1fr;

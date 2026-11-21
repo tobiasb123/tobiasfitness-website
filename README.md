@@ -53,6 +53,30 @@ locale and the Europe/Copenhagen timezone without loading Moment on every page.
 Run `npm run typecheck:strict` to check the recipe utilities with strict null checks. More
 frontend files can be added to `tsconfig.strict.json` as they are migrated.
 
+## Booking calendar subscription
+
+The admin booking view provides a public read-only iCalendar URL. It contains only generic
+"Busy" events and their times, but anyone with the URL can view those times. Google Calendar
+can subscribe using **Other calendars > From URL** on a computer. Updates depend on Google's
+refresh schedule and may be delayed; changes made in Google do not update the website. Deploy
+the booking functions and frontend together before using the subscription.
+
+Admins can click a free half-hour start in the calendar to create a
+booking for an existing customer. The date and start time can be adjusted in the form, with
+start times in 15-minute increments. Admin
+durations are 30, 60, 90 or 120 minutes, independently of customer booking periods; blocked times can be overridden, but
+past times and overlapping bookings are rejected. The customer receives a confirmation email;
+if delivery fails, the booking remains saved and the admin is warned. Deploy the new admin
+function and frontend together to enable this feature.
+On phones, the calendar opens on today and the arrows navigate one day at a time.
+
+## Admin profile editor
+
+The admin profile editor updates the selected customer, not the signed-in administrator.
+Changing the email also changes the customer's login email. Upcoming bookings are read-only
+here and can be changed in the booking calendar. Deploy the `admin-updateUserProfile` function
+before using the updated editor.
+
 ## Recipe categories
 
 Administrators select Morgenmad, Frokost, Aftensmad, or Snack when creating or editing a recipe. Existing recipes without a category remain available under "Ikke kategoriseret" until an administrator assigns one. The recipe overview continues to show shared and personally assigned recipes separately.

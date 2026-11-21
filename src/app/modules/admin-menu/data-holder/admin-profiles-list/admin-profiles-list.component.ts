@@ -9,6 +9,7 @@ import { UserProfile } from '@models/auth/interfaces';
 export class AdminProfilesListComponent {
   profiles = input<UserProfile[]>([]);
   hasActiveSearch = input(false);
+  selectedProfileId = input<string | undefined>();
 
   profileSelected = output<string>();
   profileOpened = output<string>();

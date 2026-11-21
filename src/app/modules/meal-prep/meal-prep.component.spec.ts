@@ -110,7 +110,7 @@ describe('MealPrepComponent', () => {
     expect(fixture.nativeElement.textContent).not.toContain('Other user breakfast');
     expect(fixture.nativeElement.textContent).not.toContain('Lunch');
     expect(text).toContain('Kalorier: 100');
-    expect(text).toContain('05-11-2026');
+    expect(text).toContain('Oprettet d. 5. november 2026');
 
     fixture.componentInstance.selectedCategory.set('lunch');
     fixture.detectChanges();

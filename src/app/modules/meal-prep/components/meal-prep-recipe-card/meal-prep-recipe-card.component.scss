@@ -25,6 +25,11 @@
     border-color: #1d4ed8;
   }
 
+  &.active {
+    border-color: #1d4ed8;
+    box-shadow: 0 0 0 2px #1d4ed8, 0 6px 18px rgba(15, 23, 42, 0.1);
+  }
+
   &:focus-visible {
     outline: 3px solid #1d4ed8;
     outline-offset: 3px;
@@ -54,6 +59,11 @@
   font-family: Merriweather, serif;
   font-size: 1.05rem;
   font-weight: 700;
+}
+
+.title,
+.receiver {
+  overflow-wrap: anywhere;
 }
 
 .details {

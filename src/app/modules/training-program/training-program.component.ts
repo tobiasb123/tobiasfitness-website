@@ -1,3 +1,4 @@
+import { Location } from '@angular/common';
 import {
   ChangeDetectorRef,
   ChangeDetectionStrategy,
@@ -13,7 +14,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { UserProfile } from '@models/auth/interfaces';
 import { TrainingProgram } from '@models/training';
 import { intensityLabel, parseIntensity } from '@models/training/intensity';
@@ -32,6 +33,7 @@ import {
 import { TrainingProgramService } from './services/training-program.service';
 
 type AdminTab = 'mine' | 'programs' | 'library';
+const OVERVIEW_STATE_KEY = 'training-program-overview';
 
 @Component({
   selector: 'app-training-program',
@@ -49,6 +51,10 @@ export class TrainingProgramComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly detailNavigation = inject(DetailNavigationService);
   private readonly injector = inject(Injector);
+  private readonly router = inject(Router);
+  private readonly location = inject(Location);
+  private readonly fullPageNavigation =
+    typeof navigator !== 'undefined' && /iPhone|iPod/.test(navigator.userAgent);
   private readonly overview = viewChild<ElementRef<HTMLElement>>('overview');
   private readonly backButton = viewChild<ElementRef<HTMLButtonElement>>('backButton');
 
@@ -103,17 +109,30 @@ export class TrainingProgramComponent implements OnInit {
         if (id !== null) {
           this.tab.set('mine');
           afterNextRender(
-            () => (this.backButton() ?? this.overview())?.nativeElement.focus(),
+            () => (this.backButton() ?? this.overview())?.nativeElement.focus({ preventScroll: true }),
             { injector: this.injector },
           );
         } else if (previousId !== null) {
-          afterNextRender(() => this.overview()?.nativeElement.focus(), { injector: this.injector });
+          afterNextRender(() => this.overview()?.nativeElement.focus({ preventScroll: true }), {
+            injector: this.injector,
+          });
         }
       }
     });
   }
 
   async ngOnInit(): Promise<void> {
+    if (this.fullPageNavigation) {
+      const state = this.readOverviewState();
+      if (
+        state &&
+        state.get('user') === this.authFunctions.currentUserProfile()?.uid &&
+        (this.selectedId() === null || state.get('program') === this.selectedId())
+      ) {
+        this.showAll.set(this.isAdmin() && state.get('all') === '1');
+        this.showArchived.set(state.get('archived') === '1');
+      }
+    }
     await this.loadMyPrograms();
   }
 
@@ -137,15 +156,103 @@ export class TrainingProgramComponent implements OnInit {
       }
     }
     this.showAll.update((value) => !value);
+    this.updateOverviewState();
     await this.loadMyPrograms();
   }
 
-  openProgram(id: string): void {
+  setShowArchived(value: boolean): void {
+    this.showArchived.set(value);
+    this.updateOverviewState();
+  }
+
+  programUrl(id: string): string {
+    const url = this.router.createUrlTree([], {
+      relativeTo: this.route,
+      queryParams: { program: id },
+      queryParamsHandling: 'merge',
+    });
+    return this.location.prepareExternalUrl(this.router.serializeUrl(url));
+  }
+
+  openProgram(event: MouseEvent, id: string): void {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    if (this.fullPageNavigation && this.saveOverviewState(id)) {
+      return;
+    }
+    event.preventDefault();
     void this.detailNavigation.open(this.route, 'program', id);
   }
 
   closeProgram(): void {
+    if (this.fullPageNavigation && this.cameFromOverview()) {
+      this.location.back();
+      return;
+    }
     this.detailNavigation.close(this.route, 'program');
+  }
+
+  private readOverviewState(): URLSearchParams | null {
+    try {
+      const value = sessionStorage.getItem(OVERVIEW_STATE_KEY);
+      return value === null ? null : new URLSearchParams(value);
+    } catch (error) {
+      if (!(error instanceof DOMException)) throw error;
+      console.error('Kunne ikke læse programoversigtens indstillinger', error);
+      this.toast.open('Kunne ikke gendanne programoversigtens indstillinger', 'error');
+      return null;
+    }
+  }
+
+  private saveOverviewState(id: string): boolean {
+    const uid = this.authFunctions.currentUserProfile()?.uid;
+    if (!uid) {
+      console.error('Kunne ikke gemme programoversigtens indstillinger uden en bruger');
+      this.toast.open('Kunne ikke åbne programmet med sidenavigation', 'error');
+      return false;
+    }
+    const state = new URLSearchParams({
+      user: uid,
+      program: id,
+      all: this.showAll() ? '1' : '0',
+      archived: this.showArchived() ? '1' : '0',
+    });
+    try {
+      sessionStorage.setItem(OVERVIEW_STATE_KEY, state.toString());
+      return true;
+    } catch (error) {
+      if (!(error instanceof DOMException)) throw error;
+      console.error('Kunne ikke gemme programoversigtens indstillinger', error);
+      this.toast.open('Kunne ikke gemme programoversigtens indstillinger', 'error');
+      return false;
+    }
+  }
+
+  private updateOverviewState(): void {
+    if (!this.fullPageNavigation) return;
+    const state = this.readOverviewState();
+    const id = state?.get('program');
+    if (id && state?.get('user') === this.authFunctions.currentUserProfile()?.uid) {
+      this.saveOverviewState(id);
+    }
+  }
+
+  private cameFromOverview(): boolean {
+    const state = this.readOverviewState();
+    if (
+      !state ||
+      state.get('user') !== this.authFunctions.currentUserProfile()?.uid ||
+      state.get('program') !== this.selectedId() ||
+      !document.referrer ||
+      window.history.length <= 1
+    ) {
+      return false;
+    }
+    const previous = new URL(document.referrer);
+    return previous.origin === window.location.origin &&
+      previous.pathname === window.location.pathname &&
+      !previous.searchParams.has('program');
   }
 
   isOwn(program: TrainingProgram): boolean {

@@ -1,94 +1,62 @@
-<div class="Profil tab">
-  <div class="profile tab-part">
-    <form>
-      <div class="element-group">
-        <div class="form-element">
-          <label for="first-name">Fornavn</label>
-          <input
-            id="first-name"
-            class="input"
-            name="first-name"
-            type="text"
-            [formControl]="firstNameControl()"
-          />
-        </div>
-
-        <div class="form-element">
-          <label for="last-name">Efternavn</label>
-          <input
-            id="last-name"
-            class="input"
-            name="last-name"
-            type="text"
-            [formControl]="lastNameControl()"
-          />
-        </div>
+<div class="profile-content">
+  <div class="section-heading">
+    <h3>Rediger profil</h3>
+    <p>Opdater kundens oplysninger. Alle felter er obligatoriske.</p>
+  </div>
+  <div class="form-section">
+    <h4>Personlige oplysninger</h4>
+    <div class="fields">
+      <div class="field">
+        <label for="first-name">Fornavn</label>
+        <input id="first-name" autocomplete="given-name" [formControl]="firstNameControl()" [attr.aria-invalid]="showError(firstNameControl()) ? 'true' : null" [attr.aria-describedby]="showError(firstNameControl()) ? 'first-name-error' : null" />
+        @if (showError(firstNameControl())) { <small class="error" id="first-name-error">Indtast et fornavn.</small> }
       </div>
-
-      <div class="element-group">
-        <div class="form-element">
-          <label for="email">E-mail</label>
-          <input id="email" class="input" name="email" type="text" [formControl]="emailControl()" />
-        </div>
-
-        <div class="form-element">
-          <label for="phonenumber">Telefonnummer</label>
-          <input
-            id="phonenumber"
-            class="input"
-            name="phonenumber"
-            type="text"
-            [formControl]="phonenumberControl()"
-          />
-        </div>
-
-        <div class="form-element">
-          <label for="age">Alder</label>
-          <input
-            id="age"
-            class="input"
-            name="age"
-            type="number"
-            min="1"
-            max="120"
-            [formControl]="ageControl()"
-          />
-        </div>
+      <div class="field">
+        <label for="last-name">Efternavn</label>
+        <input id="last-name" autocomplete="family-name" [formControl]="lastNameControl()" [attr.aria-invalid]="showError(lastNameControl()) ? 'true' : null" [attr.aria-describedby]="showError(lastNameControl()) ? 'last-name-error' : null" />
+        @if (showError(lastNameControl())) { <small class="error" id="last-name-error">Indtast et efternavn.</small> }
       </div>
-
-      <div class="form-element">
+      <div class="field">
+        <label for="age">Alder</label>
+        <input id="age" type="number" min="1" max="120" step="1" [formControl]="ageControl()" [attr.aria-invalid]="showError(ageControl()) ? 'true' : null" [attr.aria-describedby]="showError(ageControl()) ? 'age-error' : null" />
+        @if (showError(ageControl())) { <small class="error" id="age-error">Indtast en alder mellem 1 og 120.</small> }
+      </div>
+    </div>
+  </div>
+  <div class="form-section">
+    <h4>Kontaktoplysninger</h4>
+    <div class="fields">
+      <div class="field">
+        <label for="email">E-mail</label>
+        <input id="email" type="email" autocomplete="email" [formControl]="emailControl()" [attr.aria-invalid]="showError(emailControl()) ? 'true' : null" [attr.aria-describedby]="showError(emailControl()) ? 'email-hint email-error' : 'email-hint'" />
+        <small id="email-hint">Ændrer også kundens login-e-mail.</small>
+        @if (showError(emailControl())) { <small class="error" id="email-error">Indtast en gyldig e-mailadresse.</small> }
+      </div>
+      <div class="field">
+        <label for="phonenumber">Telefonnummer</label>
+        <input id="phonenumber" type="tel" autocomplete="tel" [formControl]="phonenumberControl()" [attr.aria-invalid]="showError(phonenumberControl()) ? 'true' : null" [attr.aria-describedby]="showError(phonenumberControl()) ? 'phone-error' : null" />
+        @if (showError(phonenumberControl())) { <small class="error" id="phone-error">Indtast et telefonnummer.</small> }
+      </div>
+    </div>
+  </div>
+  <div class="form-section">
+    <h4>Adresse</h4>
+    <div class="fields">
+      <div class="field">
         <label for="address">Adresse</label>
-        <input
-          id="address"
-          class="input"
-          name="address"
-          type="text"
-          [formControl]="addressControl()"
-        />
+        <input id="address" autocomplete="street-address" [formControl]="addressControl()" [attr.aria-invalid]="showError(addressControl()) ? 'true' : null" [attr.aria-describedby]="showError(addressControl()) ? 'address-error' : null" />
+        @if (showError(addressControl())) { <small class="error" id="address-error">Indtast en adresse.</small> }
       </div>
-
-      <div class="element-group">
-        <div class="form-element">
-          <label for="postalCode">Postnummer</label>
-          <input
-            id="postalCode"
-            class="input"
-            name="postalCode"
-            type="text"
-            [formControl]="zipCodeControl()"
-          />
-        </div>
-
-        <div class="form-element">
-          <label for="city">By</label>
-          <input id="city" class="input" name="city" type="text" [formControl]="townControl()" />
-        </div>
+      <div class="field">
+        <label for="postalCode">Postnummer</label>
+        <input id="postalCode" type="number" min="1" max="9999" step="1" autocomplete="postal-code" [formControl]="zipCodeControl()" [attr.aria-invalid]="showError(zipCodeControl()) ? 'true' : null" [attr.aria-describedby]="showError(zipCodeControl()) ? 'postal-error' : null" />
+        @if (showError(zipCodeControl())) { <small class="error" id="postal-error">Indtast et postnummer fra 1 til 9999.</small> }
       </div>
-
-      <div class="form-element comment">
-        <label for="comment">Andet</label>
-        <textarea id="comment" name="comment" [formControl]="commentControl()"></textarea>
+      <div class="field">
+        <label for="city">By</label>
+        <input id="city" autocomplete="address-level2" [formControl]="townControl()" [attr.aria-invalid]="showError(townControl()) ? 'true' : null" [attr.aria-describedby]="showError(townControl()) ? 'city-error' : null" />
+        @if (showError(townControl())) { <small class="error" id="city-error">Indtast en by.</small> }
       </div>
-    </form>
+    </div>
   </div>
 </div>

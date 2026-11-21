@@ -12,6 +12,9 @@
     @for (profile of profiles(); track profile.uid) {
       <button
         class="profile element"
+        type="button"
+        [class.selected]="selectedProfileId() === profile.uid"
+        [attr.aria-current]="selectedProfileId() === profile.uid ? 'true' : null"
         (click)="selectProfile(profile.uid)"
         (dblclick)="openProfile(profile.uid)"
       >

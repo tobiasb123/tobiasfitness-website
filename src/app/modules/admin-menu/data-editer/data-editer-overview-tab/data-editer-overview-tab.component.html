@@ -1,16 +1,40 @@
-<div class="Oversigt tab active">
-  <div class="overview-info tab-part">
-    <label class="title">Profilinformation</label>
-    <label>{{ selectedUser()?.firstName }} {{ selectedUser()?.lastName }}</label>
-    <label>Alder: {{ selectedUser()?.age }}</label>
-    <label>{{ selectedUser()?.phoneNumber }}</label>
-    <label>{{ selectedUser()?.email }}</label>
-  </div>
-  <div class="overview-apointments tab-part">
-    <app-admin-appointments-list
-      [bookings]="bookings()"
-      [selectedUserUid]="selectedUser()?.uid"
-      [clickable]="false"
-    ></app-admin-appointments-list>
-  </div>
+<div class="overview">
+  <section class="panel profile-summary" aria-labelledby="profile-summary-title">
+    <div class="panel-heading">
+      <div>
+        <h3 id="profile-summary-title">Kundeoplysninger</h3>
+        <p>Kontakt og adresse</p>
+      </div>
+      <button type="button" (click)="editRequested.emit()">Rediger profil</button>
+    </div>
+    <dl>
+      <div><dt>Navn</dt><dd>{{ selectedUser()?.firstName }} {{ selectedUser()?.lastName }}</dd></div>
+      <div><dt>Alder</dt><dd>{{ selectedUser()?.age || 'Ikke angivet' }}</dd></div>
+      <div><dt>E-mail</dt><dd>{{ selectedUser()?.email || 'Ikke angivet' }}</dd></div>
+      <div><dt>Telefon</dt><dd>{{ selectedUser()?.phoneNumber || 'Ikke angivet' }}</dd></div>
+      <div><dt>Adresse</dt><dd>{{ selectedUser()?.address?.street || 'Ikke angivet' }}<br />{{ selectedUser()?.address?.postalCode }} {{ selectedUser()?.address?.city }}</dd></div>
+    </dl>
+  </section>
+  <section class="panel appointments" aria-labelledby="upcoming-title">
+    <div class="panel-heading">
+      <div>
+        <h3 id="upcoming-title">Kommende bookinger</h3>
+        <p>Bookinger ændres i kalenderen under Bookinger.</p>
+      </div>
+      <span class="count">{{ upcomingBookings().length }}</span>
+    </div>
+    @if (upcomingBookings().length) {
+      <ul class="booking-list">
+        @for (item of upcomingBookings(); track item.booking.id) {
+          <li>
+            <strong>{{ item.booking.service }}</strong>
+            <span>{{ item.start.format('D. MMMM YYYY') }}</span>
+            <span>Kl. {{ item.start.format('HH:mm') }}–{{ item.end.format('HH:mm') }}</span>
+          </li>
+        }
+      </ul>
+    } @else {
+      <p class="empty-state">Kunden har ingen kommende bookinger.</p>
+    }
+  </section>
 </div>

@@ -1,33 +1,354 @@
-<div class="view Bookinger">
-  @if (!bookings().length) {
-    <div class="empty-state">
-      <h3>Ingen bookinger</h3>
-      @if (hasActiveSearch()) {
-        <p>Ingen resultater for den aktuelle søgning.</p>
-      } @else {
-        <p>Opdater for at hente data.</p>
-      }
+<section
+  #calendar
+  class="booking-calendar"
+  [class.fullscreen]="isFullscreen()"
+  aria-labelledby="calendar-title"
+  (keydown.escape)="exitFullscreenOnEscape()"
+>
+  <div
+    class="calendar-content"
+    [cdkTrapFocus]="isFullscreen() && !detailsOpen() && !pendingMove() && !createOpen() && !profileEditorOpen()"
+  >
+  <div
+    class="calendar-information"
+    [class.phone-fullscreen]="isFullscreen() && isDayView()"
+    [class.collapsed]="calendarExpanded()"
+    [class.resizing]="resizeReveal() !== null"
+    [style.grid-template-rows]="resizeReveal() === null ? null : 'minmax(0, ' + resizeReveal() + 'fr)'"
+  >
+  <div class="calendar-information-inner">
+  <div #informationContent class="calendar-information-content">
+  <div class="calendar-toolbar">
+    <div class="calendar-intro" [class.visually-hidden]="isFullscreen()">
+      <h2 id="calendar-title" #calendarTitle tabindex="-1">Bookinger</h2>
+      <p>
+        Klik på et ledigt tidspunkt for at oprette en booking, eller træk en booking for at flytte den.
+      </p>
     </div>
-  } @else {
-    @for (booking of bookings(); track booking.id) {
-      <button
-        class="apointment element"
-        (click)="selectBooking(booking.uid)"
-        (dblclick)="openBooking(booking.uid)"
-      >
-        <div class="card-main">
-          <span class="card-label">Booking</span>
-          <strong>{{ booking.firstName }} {{ booking.lastName }}</strong>
-        </div>
-        <div class="card-meta">
-          <span>{{ booking.date }}</span>
-          <small>
-            {{ booking.timePeriod.start.hour }}:{{ booking.timePeriod.start.minute }} -
-            {{ booking.timePeriod.end.hour }}:{{ booking.timePeriod.end.minute }}
-          </small>
-        </div>
-        <span class="service-pill">{{ booking.service }}</span>
-      </button>
-    }
+    <details class="calendar-subscription" [hidden]="isFullscreen()">
+      <summary>Abonnér på kalenderen</summary>
+      <p>
+        Kalenderen er offentlig og viser kun optagede tider, ikke kundenavne eller ydelser. Alle med
+        linket kan se tiderne.
+      </p>
+      <p>
+        Åbn Google Kalender på en computer, vælg “Andre kalendere” → “Fra webadresse”, og indsæt
+        linket. Kalenderen er skrivebeskyttet, og opdateringer kan være forsinkede.
+      </p>
+      <label for="calendar-feed-url">Kalenderlink</label>
+      <input
+        #feedUrl
+        id="calendar-feed-url"
+        type="url"
+        readonly
+        [value]="calendarFeedUrl"
+        (focus)="feedUrl.select()"
+      />
+    </details>
+    <div #calendarNavigation class="week-navigation" [attr.inert]="calendarExpanded() ? '' : null">
+      @if (isFullscreen()) {
+        <label>
+          Søg efter kunde
+          <input type="search" [value]="searchQuery()" (input)="updateSearch($event)" />
+        </label>
+      }
+      @if (!isDayView()) {
+        <button #fullscreenToggle type="button" [attr.aria-pressed]="isFullscreen()" (click)="toggleFullscreen()">
+          {{ isFullscreen() ? 'Luk fuld skærm' : 'Fuld skærm' }}
+        </button>
+      }
+        @if (isDayView()) {
+          <label>
+            Vælg dato
+            <input type="date" [value]="days()[0].value" (input)="selectDay($event)" />
+          </label>
+        } @else {
+          <button type="button" aria-label="Forrige uge" (click)="changePeriod(-1)">‹</button>
+        }
+        <button type="button" (click)="goToToday()">I dag</button>
+        @if (!isDayView()) {
+          <button type="button" aria-label="Næste uge" (click)="changePeriod(1)">›</button>
+        }
+    </div>
+  </div>
+  <h3 class="week-label" aria-live="polite">{{ weekLabel() }}</h3>
+  @if (isDayView()) {
+    <p>Stryg til siden på kalenderen for at skifte dag, eller vælg en dato.</p>
   }
-</div>
+  @if (isDayView() && isFullscreen()) {
+    <p id="calendar-size-swipe-hint">
+      Stryg op eller ned på kalenderen, eller tryk på Tid, for at ændre størrelsen.
+    </p>
+  }
+  @if (!daysHaveBookings()) {
+    <p>{{ isDayView() ? 'Ingen bookinger på den viste dag.' : 'Ingen bookinger i den viste uge.' }}</p>
+  }
+  @if (!availabilityLoading() && !availabilityError()) {
+    <div class="calendar-legend" aria-label="Kalenderforklaring">
+      <span><span class="legend-swatch available" aria-hidden="true"></span>Ledigt starttidspunkt</span>
+      <span><span class="legend-swatch unavailable" aria-hidden="true"></span>Kan ikke oprettes her</span>
+      <span><span class="legend-swatch blocked" aria-hidden="true"></span>Blokeret for kunder</span>
+      <span><span class="legend-swatch booked" aria-hidden="true"></span>Booking</span>
+    </div>
+    <p class="availability-note">
+      Starttidspunkter vurderes ud fra varighed og eksisterende bookinger.
+      Blokerede dage og tider kan overstyres af administrator.
+    </p>
+  }
+  </div>
+  </div>
+  </div>
+  @if (hasActiveSearch()) {
+    <p>Kalenderen viser kun bookinger, der matcher søgningen. Skjulte bookinger kan stadig optage tider.</p>
+  }
+  @if (hasEarlyBookings()) {
+    <p>Bookinger før kl. 06:00 vises øverst i kalenderen med deres oprindelige tid.</p>
+  }
+  @if (availabilityLoading()) {
+    <p role="status">Henter bookingstider…</p>
+  } @else if (availabilityError()) {
+    <p role="alert">{{ availabilityError() }}</p>
+    <button type="button" (click)="loadAvailability()">Prøv at hente bookingstider igen</button>
+  }
+  @if (!availabilityLoading() && !availabilityError()) {
+    <ul class="visually-hidden" aria-label="Blokerede dage og tider i kalenderen">
+      @for (day of days(); track day.value) {
+        @for (block of day.blocks; track $index) {
+          <li>{{ day.label }}: {{ block.label }}</li>
+        }
+      }
+    </ul>
+  }
+  <dialog
+    #moveDialog
+    class="move-dialog"
+    aria-labelledby="move-dialog-title"
+    aria-describedby="move-dialog-description"
+    (cancel)="$event.preventDefault(); dismissMove()"
+  >
+    @if (pendingMove(); as move) {
+      <h3 id="move-dialog-title">Bekræft flytning</h3>
+      <p id="move-dialog-description">
+        Flyt {{ move.booking.firstName }} {{ move.booking.lastName }} fra
+        {{ move.booking.date }} kl. {{ formatTime(move.booking.timePeriod.start) }} til
+        {{ move.date }} kl. {{ move.time }}? Bookingens varighed bevares, og kunden får en mail.
+      </p>
+      <div class="confirmation">
+        <button type="button" class="primary" (click)="confirmMove()">Ja, flyt booking</button>
+        <button #dismissMoveButton type="button" (click)="dismissMove()">Fortryd</button>
+      </div>
+    }
+  </dialog>
+  <app-booking-create-dialog
+    [users]="users()"
+    [durations]="createDurations()"
+    (closed)="closeCreate($event)"
+    (slotChanged)="updateCreateSlot($event)"
+  ></app-booking-create-dialog>
+  @if (isDayView()) {
+    <button
+      #fullscreenToggle
+      type="button"
+      class="calendar-fullscreen-toggle"
+      [attr.aria-pressed]="isFullscreen()"
+      (click)="toggleFullscreen()"
+    >
+      {{ isFullscreen() ? 'Luk fuld skærm' : 'Fuld skærm' }}
+    </button>
+  }
+  <div
+    id="booking-calendar-grid"
+    class="calendar-scroll"
+    [class.day-swipe]="isDayView()"
+    [class.resize-swipe]="isFullscreen() && isDayView()"
+    cdkScrollable
+    tabindex="0"
+    role="region"
+    [attr.aria-label]="isDayView() ? 'Dagskalender for bookinger' : 'Ugekalender for bookinger'"
+    [attr.aria-describedby]="isFullscreen() && isDayView() ? 'calendar-size-swipe-hint' : null"
+    (touchstart)="startSwipe($event)"
+    (touchmove)="moveSwipe($event)"
+    (touchend)="endSwipe($event)"
+    (touchcancel)="cancelSwipe()"
+  >
+    <div class="week-grid" [class.day-view]="isDayView()">
+      @if (isDayView() && isFullscreen()) {
+        <button
+          #sizeControl
+          type="button"
+          class="calendar-header time-heading calendar-size-control"
+          aria-controls="booking-calendar-grid"
+          [attr.aria-label]="calendarExpanded() ? 'Tid: Gør kalenderen mindre' : 'Tid: Gør kalenderen større'"
+          (click)="toggleCalendarExpanded()"
+        >Tid <span aria-hidden="true">↕</span></button>
+      } @else {
+        <div class="calendar-header time-heading">Tid</div>
+      }
+      @for (day of days(); track day.value) {
+        <div
+          class="calendar-header"
+          [class.swipe-next]="isDayView() && swipeDirection() === 'next'"
+          [class.swipe-previous]="isDayView() && swipeDirection() === 'previous'"
+          [class.swipe-dragging]="isDayView() && swipeDragging()"
+          [style.transform]="isDayView() ? 'translateX(' + swipeOffset() + 'px)' : null"
+        >{{ day.label }}</div>
+      }
+      <div class="time-axis">
+        @for (hour of hours; track hour) {
+          <div>{{ hour }}</div>
+        }
+      </div>
+      @for (day of days(); track day.value) {
+        <div
+          class="day-column"
+          [class.swipe-next]="isDayView() && swipeDirection() === 'next'"
+          [class.swipe-previous]="isDayView() && swipeDirection() === 'previous'"
+          [class.swipe-dragging]="isDayView() && swipeDragging()"
+          [style.transform]="isDayView() ? 'translateX(' + swipeOffset() + 'px)' : null"
+          (animationend)="finishSwipeAnimation($event)"
+          (dragover)="allowDrop($event)"
+          (drop)="dropOnDay(day.value, $event)"
+        >
+          @for (slot of day.slots; track slot.time) {
+            <button
+              type="button"
+              class="available-slot"
+              [class.unavailable]="!slot.available && !availabilityLoading() && !availabilityError()"
+              [style.top.%]="slot.top"
+              [disabled]="!slot.available || isSaving() || availabilityLoading()"
+              [attr.aria-label]="(slot.available ? 'Opret booking ' : 'Kan ikke oprette booking ') + day.label + ' kl. ' + slot.time"
+              [attr.title]="slot.available ? 'Opret booking kl. ' + slot.time : 'Kan ikke oprette booking kl. ' + slot.time"
+              (click)="openCreate(day.value, slot.time, $event)"
+            ></button>
+          }
+          @for (block of day.blocks; track $index) {
+            <div
+              class="blocked-period"
+              [style.top.%]="block.top"
+              [style.height.%]="block.height"
+              aria-hidden="true"
+            ></div>
+          }
+          @for (item of day.bookings; track item.booking.id) {
+            <button
+              cdkOverlayOrigin
+              #bookingOrigin="cdkOverlayOrigin"
+              type="button"
+              class="booking-card"
+              [class.selected]="detailsOpen() && selectedId() === item.booking.id"
+              [style.top.%]="item.top"
+              [style.height.%]="item.height"
+              [style.left.%]="(item.lane * 100) / item.lanes"
+              [style.width.%]="100 / item.lanes"
+              [attr.aria-label]="
+                item.booking.firstName +
+                ' ' +
+                item.booking.lastName +
+                ', ' +
+                day.label +
+                ', ' +
+                formatTime(item.booking.timePeriod.start) +
+                ' til ' +
+                formatTime(item.booking.timePeriod.end) +
+                ', ' +
+                item.booking.service
+              "
+              [attr.title]="item.booking.firstName + ' ' + item.booking.lastName + ', ' + formatTime(item.booking.timePeriod.start) + '–' + formatTime(item.booking.timePeriod.end) + ', ' + item.booking.service"
+              aria-haspopup="dialog"
+              [attr.aria-expanded]="detailsOpen() && selectedId() === item.booking.id"
+              [attr.aria-controls]="detailsOpen() && selectedId() === item.booking.id ? 'booking-info' : null"
+              [disabled]="isSaving()"
+              [attr.draggable]="!isSaving()"
+              (dragstart)="startDrag(item.booking, $event)"
+              (dragend)="endDrag()"
+              (click)="selectBooking(item.booking, $event)"
+              (dblclick)="openBooking(item.booking)"
+            >
+              <span class="booking-card-details">
+                <strong>{{ item.booking.firstName }} {{ item.booking.lastName }}</strong>
+                <span class="booking-card-time"
+                  >{{ formatTime(item.booking.timePeriod.start) }}–{{
+                    formatTime(item.booking.timePeriod.end)
+                  }}</span
+                >
+              </span>
+              <span class="booking-card-service">{{ item.booking.service }}</span>
+            </button>
+            @if (detailsOpen() && selectedId() === item.booking.id) {
+              <ng-template
+                cdkConnectedOverlay
+                [cdkConnectedOverlayOrigin]="isDayView() ? phoneDetailOrigin() : bookingOrigin"
+                [cdkConnectedOverlayOpen]="true"
+                [cdkConnectedOverlayPositions]="isDayView() ? phoneDetailPositions : detailPositions"
+                [cdkConnectedOverlayPush]="isDayView()"
+                [cdkConnectedOverlayViewportMargin]="8"
+                (overlayOutsideClick)="onDetailsOutsideClick($event)"
+              >
+                <section
+                  id="booking-info"
+                  class="booking-actions"
+                  [class.phone]="isDayView()"
+                  [style.max-width.px]="isDayView() ? phoneDetailMaxWidth() : null"
+                  role="dialog"
+                  aria-labelledby="selected-booking-heading"
+                  (keydown.escape)="closeDetails()"
+                >
+                  <div class="booking-actions-header">
+                    <h3 id="selected-booking-heading" #bookingDetails tabindex="-1">
+                      {{ item.booking.firstName }} {{ item.booking.lastName }} · {{ item.booking.service }}
+                    </h3>
+                    <button type="button" aria-label="Luk bookinginformation" (click)="closeDetails()">
+                      Luk
+                    </button>
+                  </div>
+                  <p>
+                    Tid: {{ item.booking.date }}, {{ formatTime(item.booking.timePeriod.start) }}–{{
+                      formatTime(item.booking.timePeriod.end)
+                    }}. Kunden får en mail ved ændring eller aflysning.
+                  </p>
+                  <div class="move-controls">
+                    <label>
+                      Ny dato
+                      <input type="date" [value]="moveDate()" (input)="setMoveDate($event)" [disabled]="isSaving()" />
+                    </label>
+                    <label>
+                      Ny starttid
+                      <input type="time" [value]="moveTime()" (input)="setMoveTime($event)" [disabled]="isSaving()" />
+                    </label>
+                    <button type="button" class="primary" [disabled]="isSaving()" (click)="saveMove()">
+                      Gem ændring
+                    </button>
+                    <button #cancelTrigger type="button" class="danger" [disabled]="isSaving()" (click)="requestCancel()">
+                      Aflys booking
+                    </button>
+                    <button type="button" [disabled]="isSaving()" (click)="openBooking(item.booking)">
+                      Åbn kunde
+                    </button>
+                  </div>
+                  <p>
+                    Bookingens varighed bevares. Blokerede dage og tider kan overstyres, men bookinger må ikke
+                    overlappe.
+                  </p>
+                  @if (confirmingCancel()) {
+                    <div class="confirmation" role="group" aria-label="Bekræft aflysning">
+                      <strong>Aflys denne booking og send besked til kunden?</strong>
+                      <button #confirmCancel type="button" class="danger" [disabled]="isSaving()" (click)="cancelBooking()">
+                        Ja, aflys
+                      </button>
+                      <button type="button" [disabled]="isSaving()" (click)="dismissCancel()">Fortryd</button>
+                    </div>
+                  }
+                  @if (isSaving()) {
+                    <p role="status">Gemmer ændringen…</p>
+                  }
+                </section>
+              </ng-template>
+            }
+          }
+        </div>
+      }
+      <div class="time-end">24:00</div>
+    </div>
+  </div>
+  </div>
+</section>

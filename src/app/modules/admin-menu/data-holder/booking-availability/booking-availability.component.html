@@ -1,7 +1,7 @@
 <section class="availability-settings" aria-labelledby="availability-heading">
   <header>
     <h2 id="availability-heading">Bookingstider</h2>
-    <p>Vælg hvilke ugedage der er blokerede, og hvilke tidsrum kunderne kan booke.</p>
+    <p>Vælg blokerede datoer og de tidsrum, kunderne kan booke.</p>
   </header>
 
   @if (isLoading()) {
@@ -12,22 +12,119 @@
       <button type="button" (click)="loadAvailability()">Prøv igen</button>
     </div>
   } @else {
-    <fieldset class="weekdays">
-      <legend>Blokerede dage</legend>
-      <p>Markér de ugedage, hvor kunder ikke skal kunne booke.</p>
-      <div class="weekday-options">
-        @for (weekday of weekdays; track weekday.value) {
-          <label>
-            <input
-              type="checkbox"
-              [checked]="blockedDays().includes(weekday.value)"
-              (change)="toggleBlockedDay(weekday.value, $event)"
-            />
-            {{ weekday.label }}
-          </label>
-        }
+    <section aria-labelledby="date-blocks-heading">
+      <h3 id="date-blocks-heading">Blokerede datoer</h3>
+      <p>
+        Vælg en eller flere datoer, og tilføj dem med samme indstillinger. Eksisterende bookinger
+        ændres ikke.
+      </p>
+      <div class="block-calendar">
+        <div class="calendar-heading">
+          <button
+            type="button"
+            class="secondary"
+            aria-label="Forrige måned"
+            (click)="changeMonth(-1)"
+          >
+            ‹
+          </button>
+          <h4 aria-live="polite">{{ monthLabel() }}</h4>
+          <button type="button" class="secondary" aria-label="Næste måned" (click)="changeMonth(1)">
+            ›
+          </button>
+        </div>
+        <div class="calendar-grid" role="group" aria-label="Vælg datoer">
+          @for (weekday of weekdays; track $index) {
+            <span class="calendar-weekday" aria-hidden="true">{{ weekday }}</span>
+          }
+          @for (day of calendarDays(); track day.value) {
+            <button
+              type="button"
+              class="calendar-day"
+              [style.grid-column-start]="day.offset ? day.offset + 1 : null"
+              [class.blocked-day]="day.blocked === 'all-day'"
+              [class.blocked-period]="day.blocked === 'period'"
+              [class.selected]="selectedDates().includes(day.value)"
+              [class.today]="day.isToday"
+              [attr.aria-current]="day.isToday ? 'date' : null"
+              [attr.aria-pressed]="selectedDates().includes(day.value)"
+              [attr.aria-label]="day.label"
+              (click)="toggleDate(day.value)"
+            >
+              {{ day.day }}
+              @if (day.isToday) {
+                <span class="today-marker" aria-hidden="true">I dag</span>
+              }
+              @if (day.blocked) {
+                <span class="block-marker" aria-hidden="true">{{
+                  day.blocked === 'all-day' ? 'H' : 'T'
+                }}</span>
+              }
+            </button>
+          }
+        </div>
+        <p class="calendar-legend">
+          <span>H: Hele dagen blokeret</span><span>T: Tidsrum blokeret</span>
+        </p>
       </div>
-    </fieldset>
+      <p aria-live="polite">
+        Valgte datoer: {{ selectedDates().length ? selectedDates().join(', ') : 'Ingen' }}
+      </p>
+      <div class="period-row block-options">
+        <label>
+          <span>Blokering</span>
+          <select [value]="blockMode()" (change)="setBlockMode($event)">
+            <option value="all-day">Hele dagen</option>
+            <option value="period">Tidsrum</option>
+          </select>
+        </label>
+        @if (blockMode() === 'period') {
+          <label
+            ><span>Fra</span
+            ><input type="time" [value]="blockStart()" (input)="setBlockTime('start', $event)"
+          /></label>
+          <label
+            ><span>Til</span
+            ><input type="time" [value]="blockEnd()" (input)="setBlockTime('end', $event)"
+          /></label>
+        }
+        <label>
+          <span>Gentagelse</span>
+          <select [value]="recurrence()" (change)="setRecurrence($event)">
+            <option value="none">Gentages ikke</option>
+            <option value="weekly">Hver uge</option>
+            <option value="monthly">Hver måned</option>
+            <option value="yearly">Hvert år</option>
+          </select>
+        </label>
+        <button type="button" class="secondary" (click)="addDateBlocks()">
+          Tilføj valgte datoer
+        </button>
+      </div>
+      <p>
+        Gentagelse starter på den valgte dato. Datoer, der ikke findes i en måned eller et år,
+        springes over.
+      </p>
+      @if (dateBlocks().length) {
+        <div class="period-list">
+          @for (block of dateBlocks(); track $index) {
+            <div class="period-row">
+              <span>{{ blockLabel(block) }}</span>
+              <button
+                type="button"
+                class="remove"
+                [attr.aria-label]="'Fjern blokering: ' + blockLabel(block)"
+                (click)="removeDateBlock($index)"
+              >
+                Fjern
+              </button>
+            </div>
+          }
+        </div>
+      } @else {
+        <p>Ingen datoer er blokeret.</p>
+      }
+    </section>
 
     <section class="time-periods" aria-labelledby="time-periods-heading">
       <div class="section-heading">

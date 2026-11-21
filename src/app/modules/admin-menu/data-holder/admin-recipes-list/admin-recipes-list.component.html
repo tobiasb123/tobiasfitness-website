@@ -9,23 +9,15 @@
       }
     </div>
   } @else {
-    @for (recipe of recipes(); track recipe.id) {
-      <button
-        class="element recipe-card"
-        type="button"
-        (click)="selectRecipe(recipe.id)"
-        [class.selected]="isRecipeSelected(recipe.id)"
-      >
-        <div class="card-main">
-          <span class="card-label">Opskrift</span>
-          <strong>{{ recipe.recipe.title }}</strong>
-        </div>
-        <div class="card-meta">
-          <span>Modtager: {{ getRecipeOwnerLabel(recipe) }}</span>
-          <small>{{ recipe.fileName }}</small>
-          <small>{{ recipe.timeCreated }}</small>
-        </div>
-      </button>
-    }
+    <div class="recipe-grid">
+      @for (recipe of recipes(); track recipe.id) {
+        <app-meal-prep-recipe-card
+          [recipe]="recipe"
+          [receiverLabel]="getRecipeOwnerLabel(recipe)"
+          [active]="isRecipeSelected(recipe.id)"
+          (selected)="selectRecipe($event)"
+        />
+      }
+    </div>
   }
 </div>

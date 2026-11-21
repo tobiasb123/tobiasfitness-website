@@ -1,11 +1,12 @@
 <div id="time-period" class="time-period" [class.focus]="active()">
   <h2>Dato & Tid</h2>
-  <small>Du kan ikke vælge blokerede ugedage og kan tidligst vælge 2 dage efter i dag.</small>
+  <small>Du kan ikke vælge blokerede dage og kan tidligst vælge 2 dage efter i dag.</small>
 
   <div class="form-element">
     <span class="field-label" id="date-label">Start Dato*</span>
     <div class="date-picker" (keydown.escape)="closeCalendar()">
       <button
+        #dateButton
         id="date"
         class="date-input"
         type="button"
@@ -76,7 +77,7 @@
                 [attr.aria-label]="day.label"
                 [attr.aria-pressed]="dateControl().value === day.value"
                 [disabled]="isBooking() || day.disabled"
-                (click)="selectDate(day)"
+                (click)="selectDate(day); dateButton.focus()"
               >
                 {{ day.day }}
               </button>
@@ -95,53 +96,28 @@
 
   <div class="form-element">
     <span class="field-label" id="time-label">Ønsket Tid*</span>
-    <div class="time-picker" (keydown.escape)="closeTimeMenu()">
-      <button
-        id="time"
-        class="time-input"
-        type="button"
-        [disabled]="isBooking()"
-        [class.invalid]="timeControl().invalid && timeControl().touched"
-        aria-labelledby="time-label"
-        aria-haspopup="dialog"
-        [attr.aria-expanded]="timeMenuOpen()"
-        aria-controls="booking-times"
-        (click)="toggleTimeMenu()"
-      >
-        <span>{{ timeControl().value || 'Vælg et tidspunkt' }}</span>
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path
-            d="m7 10 5 5 5-5"
-            fill="none"
-            stroke="currentColor"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="1.8"
-          />
-        </svg>
-      </button>
-
-      @if (timeMenuOpen()) {
-        <div id="booking-times" class="time-options" role="dialog" aria-label="Vælg ønsket tid">
-          @for (option of timeOptionItems(); track option.value) {
+    @if (selectedDate()) {
+      @if (availableTimeOptions().length) {
+        <div id="booking-times" class="time-options" role="group" aria-labelledby="time-label">
+          @for (option of availableTimeOptions(); track option.value) {
             <button
               class="time-option"
               type="button"
               [class.selected]="timeControl().value === option.value"
-              [class.booked]="option.isBooked"
               [attr.aria-pressed]="timeControl().value === option.value"
-              [disabled]="isBooking() || option.isBooked"
-              (click)="selectTime(option.value, option.isBooked)"
+              [disabled]="isBooking()"
+              (click)="selectTime(option.value)"
             >
               <span>{{ option.value }}</span>
-              @if (option.isBooked) {
-                <span class="booked-badge">Optaget</span>
-              }
             </button>
           }
         </div>
+      } @else {
+        <p class="time-message" role="status">Der er ingen ledige tider på den valgte dato.</p>
       }
-    </div>
+    } @else {
+      <p class="time-message">Vælg først en dato for at se ledige tider.</p>
+    }
 
     @if (timeControl().invalid && timeControl().touched) {
       <small>*Ønsket Tid er påkrævet.</small>

@@ -14,6 +14,11 @@ export const loadUsersFailAction = createAction(
   props<{ error: string }>(),
 );
 
+export const updateUserSuccessAction = createAction(
+  '[Admin] Update User Success',
+  props<{ user: UserProfile }>(),
+);
+
 export const editBookingRequestAction = createAction(
   '[Admin] Edit Booking Request',
   props<{ booking: Booking }>(),

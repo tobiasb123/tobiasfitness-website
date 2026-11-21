@@ -1,4 +1,4 @@
-<button type="button" class="recipe-card" (click)="selectRecipe()">
+<button type="button" class="recipe-card" [class.active]="active()" (click)="selectRecipe()">
   <img
     class="recipe-image"
     [src]="imageUrl()"
@@ -8,13 +8,16 @@
   />
   <span class="info">
     <span class="title">{{ recipe().recipe?.title || 'Opskrift' }}</span>
+    @if (receiverLabel(); as label) {
+      <span class="receiver">Modtager: {{ label }}</span>
+    }
     <span class="details">
       <span class="details-content">
         <span>Kalorier: {{ recipe().recipe?.macros?.[0] || '-' }}</span>
         <span>Protein: {{ recipe().recipe?.macros?.[1] || '-' }}</span>
         <span>Kulhydrater: {{ recipe().recipe?.macros?.[2] || '-' }}</span>
         <span>Fedt: {{ recipe().recipe?.macros?.[3] || '-' }}</span>
-        <span class="time-created">Oprettet {{ recipe().timeCreated }}</span>
+        <span class="time-created">{{ creationDate() }}</span>
       </span>
     </span>
   </span>

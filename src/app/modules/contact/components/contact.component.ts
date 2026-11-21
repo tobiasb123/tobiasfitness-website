@@ -13,7 +13,7 @@ import { RouterModule } from '@angular/router';
 import { UserProfile } from '@models/auth/interfaces';
 import { DEFAULT_BLOCKED_DAYS } from '@models/booking/booking-availability';
 import { BOOKING_TIME_OPTIONS } from '@models/booking/booking-time-options';
-import { BookedSlot, BookingBase, Service, TimePeriod } from '@models/booking/interfaces';
+import { BookedSlot, BookingBase, BookingDateBlock, Service, TimePeriod } from '@models/booking/interfaces';
 import { AuthFunctionsService } from '@modules/auth';
 import { Subscription } from 'rxjs';
 import { ToastService } from '../../core/services/toast/toast.service';
@@ -72,6 +72,7 @@ export class ContactComponent implements OnInit, OnDestroy {
   hourOptions = signal<string[]>(BOOKING_TIME_OPTIONS);
   blockedDays = signal<number[]>(DEFAULT_BLOCKED_DAYS);
   bookedSlots = signal<BookedSlot[]>([]);
+  dateBlocks = signal<BookingDateBlock[]>([]);
 
   serviceFormComponents: WritableSignal<Service[]> = signal([]);
   servicesLoading = signal(false);
@@ -127,6 +128,7 @@ export class ContactComponent implements OnInit, OnDestroy {
         ),
       );
       this.blockedDays.set(availability.blockedDays);
+      this.dateBlocks.set(availability.dateBlocks ?? []);
       this.bookedSlots.set(bookedSlots);
     } catch {
       this.scheduleError.set('Bookingstiderne kunne ikke hentes. Prøv igen.');

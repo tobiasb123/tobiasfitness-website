@@ -22,6 +22,7 @@
         <app-admin-profiles-list
           [profiles]="filteredUsers()"
           [hasActiveSearch]="hasActiveSearch()"
+          [selectedProfileId]="selectedUser()?.uid"
           (profileSelected)="selectUser($event)"
           (profileOpened)="openUserEditor($event)"
         ></app-admin-profiles-list>
@@ -57,7 +58,13 @@
         >
           <app-admin-bookings-list
             [bookings]="filteredBookings()"
+            [allBookings]="bookings()"
+            [users]="allUsers()"
             [hasActiveSearch]="hasActiveSearch()"
+            [searchQuery]="searchQuery()"
+            [profileEditorOpen]="profileEditorOpen()"
+            [active]="bookingTab() === 'appointments'"
+            (searchChanged)="searchQuery.set($event)"
             (bookingSelected)="selectUser($event)"
             (bookingOpened)="openUserEditor($event)"
           ></app-admin-bookings-list>
@@ -84,13 +91,12 @@
   </div>
 </div>
 
-@if (selectedUser() && !selectedRecipe()) {
+@if (selectedUser() && !selectedRecipe() && profileEditorOpen()) {
   <app-data-editer
     class="editer"
     [selectedUser]="selectedUser()"
-    [selectedRecipeInput]="selectedRecipe()"
-    [users]="allUsers()"
-    [recipeOnlyMode]="false"
+    (saved)="onUserSaved($event)"
+    (closed)="onUserEditorClosed()"
   ></app-data-editer>
 }
 

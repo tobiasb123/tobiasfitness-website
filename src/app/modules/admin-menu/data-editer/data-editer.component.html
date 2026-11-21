@@ -1,86 +1,69 @@
 <div class="bg"></div>
-<div class="data-editer">
-  <div class="modal-header">
+<section
+  class="data-editer"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="profile-editor-title"
+  cdkTrapFocus
+  [cdkTrapFocusAutoCapture]="true"
+  (keydown.escape)="confirmDiscard() ? confirmDiscard.set(false) : closeEditer()"
+>
+  <header class="modal-header">
     <div>
-      <p class="eyebrow">Admin</p>
-      <h2>Rediger bruger og bookinger</h2>
+      <p class="eyebrow">Kundeprofil</p>
+      <h2 id="profile-editor-title">{{ selectedUser.firstName }} {{ selectedUser.lastName }}</h2>
+      <p class="header-description">Se kundeoplysninger og kommende bookinger, eller rediger profilen.</p>
     </div>
-  </div>
+    <button class="header-close" type="button" cdkFocusInitial [disabled]="isSavingUser()" (click)="closeEditer()" aria-label="Luk kundeprofil">×</button>
+  </header>
 
-  @if (!recipeOnlyMode) {
-    <div class="nav-bar">
-      <button class="ebn" [disabled]="isBookingCommandLoading() || isSavingUser()" [class.active]="activeTab() === 'Oversigt'" (click)="openTab('Oversigt')">
-        Oversigt
-      </button>
-      <button class="ebn" [disabled]="isBookingCommandLoading() || isSavingUser()" [class.active]="activeTab() === 'Tider'" (click)="openTab('Tider')">
-        Tider
-      </button>
-      <button class="ebn" [disabled]="isBookingCommandLoading() || isSavingUser()" [class.active]="activeTab() === 'Profil'" (click)="openTab('Profil')">
-        Profil
-      </button>
-    </div>
-  }
+  <nav class="nav-bar" aria-label="Kundeprofil">
+    <button type="button" [disabled]="isSavingUser()" [class.active]="activeTab() === 'Oversigt'"
+      [attr.aria-current]="activeTab() === 'Oversigt' ? 'page' : null" (click)="openTab('Oversigt')">Oversigt</button>
+    <button type="button" [disabled]="isSavingUser()" [class.active]="activeTab() === 'Profil'"
+      [attr.aria-current]="activeTab() === 'Profil' ? 'page' : null" (click)="openTab('Profil')">Rediger profil</button>
+  </nav>
 
-  @if (!recipeOnlyMode) {
-    @switch (activeTab()) {
-      @case ('Oversigt') {
-        <app-data-editer-overview-tab
-          [selectedUser]="selectedUser"
-          [bookings]="bookings()"
-        ></app-data-editer-overview-tab>
-      }
-      @case ('Tider') {
-        <app-data-editer-schedule-tab
-          [bookings]="bookings()"
-          [selectedUserUid]="selectedUser?.uid"
-          [selectedBooking]="selectedBooking()"
-          [isDeleteConfirmationOpen]="isDeleteConfirmationOpen()"
-          [isBookingCommandLoading]="isBookingCommandLoading()"
-          (bookingSelected)="updateSelectedBooking($event)"
-          (editRequested)="openEditTab()"
-          (deleteRequested)="requestDeleteBooking()"
-          (confirmDeleteRequested)="confirmDeleteBooking()"
-          (cancelDeleteRequested)="cancelDeleteBooking()"
-        ></app-data-editer-schedule-tab>
-      }
-      @case ('Profil') {
-        <app-data-editer-profile-tab
-          [firstNameControl]="firstNameControl"
-          [lastNameControl]="lastNameControl"
-          [ageControl]="ageControl"
-          [emailControl]="emailControl"
-          [phonenumberControl]="phonenumberControl"
-          [addressControl]="addressControl"
-          [zipCodeControl]="zipCodeControl"
-          [townControl]="townControl"
-          [commentControl]="commentControl"
-        ></app-data-editer-profile-tab>
-      }
-      @case ('Edit') {
-        <app-data-editer-booking-edit-tab
-          [serviceControl]="serviceControl"
-          [timeControl]="timeControl"
-          [dateControl]="dateControl"
-          [hourOptions]="hourOptions"
-          [serviceOptions]="serviceOptions"
-          [isBookingCommandLoading]="isBookingCommandLoading()"
-          [isDeleteConfirmationOpen]="isDeleteConfirmationOpen()"
-          (saveRequested)="editBooking()"
-          (deleteRequested)="requestDeleteBooking()"
-          (backRequested)="openTab('Tider')"
-          (confirmDeleteRequested)="confirmDeleteBooking()"
-          (cancelDeleteRequested)="cancelDeleteBooking()"
-        ></app-data-editer-booking-edit-tab>
-      }
+  @switch (activeTab()) {
+    @case ('Oversigt') {
+      <app-data-editer-overview-tab
+        [selectedUser]="selectedUser"
+        [bookings]="bookings()"
+        (editRequested)="openTab('Profil')"
+      />
+    }
+    @case ('Profil') {
+      <app-data-editer-profile-tab
+        [showValidation]="showValidation()"
+        [firstNameControl]="firstNameControl"
+        [lastNameControl]="lastNameControl"
+        [ageControl]="ageControl"
+        [emailControl]="emailControl"
+        [phonenumberControl]="phonenumberControl"
+        [addressControl]="addressControl"
+        [zipCodeControl]="zipCodeControl"
+        [townControl]="townControl"
+      />
     }
   }
 
-  <div class="option-buttons">
-    <button [disabled]="isSavingUser() || isBookingCommandLoading()" (click)="save()">
-      @if (isSavingUser()) { <span class="action-spinner" aria-hidden="true"></span> }
-      {{ isSavingUser() ? 'Gemmer…' : 'Gem' }}
-    </button>
-    <button [disabled]="isSavingUser() || isBookingCommandLoading()" (click)="closeEditer()">Luk</button>
-  </div>
-  @if (isSavingUser()) { <span class="loading-description" role="status">Gemmer bruger…</span> }
-</div>
+  @if (showValidation()) {
+    <p class="validation-message" role="alert">Kontrollér de markerede felter, før du gemmer.</p>
+  }
+  @if (confirmDiscard()) {
+    <div class="discard-confirmation" role="alert">
+      <span>Du har ændringer, der ikke er gemt. Vil du lukke uden at gemme?</span>
+      <button type="button" (click)="confirmDiscard.set(false)">Fortsæt redigering</button>
+      <button type="button" class="danger" (click)="closed.emit()">Luk uden at gemme</button>
+    </div>
+  }
+  <footer class="option-buttons">
+    <button type="button" [disabled]="isSavingUser()" (click)="closeEditer()">Luk</button>
+    @if (activeTab() === 'Profil') {
+      <button class="primary" type="button" [disabled]="isSavingUser() || !formGroup.dirty" (click)="save()">
+        {{ isSavingUser() ? 'Gemmer…' : 'Gem ændringer' }}
+      </button>
+    }
+  </footer>
+  @if (isSavingUser()) { <span class="loading-description" role="status">Gemmer profil…</span> }
+</section>

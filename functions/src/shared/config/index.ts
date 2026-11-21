@@ -1,5 +1,6 @@
 export {
   getBlockedDays,
+  getDateBlocks,
   getTimePeriods,
   setBlockedDays,
   setBookingAvailability,

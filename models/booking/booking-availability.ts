@@ -1,4 +1,4 @@
-import { BookingAvailability } from './interfaces';
+import { BookingAvailability, BookingDateBlock, TimePeriod } from './interfaces';
 import { BOOKING_TIME_OPTIONS } from './booking-time-options';
 
 const parseTime = (value: string): { hour: string; minute: string } => {
@@ -10,6 +10,7 @@ export const DEFAULT_BLOCKED_DAYS = [3];
 
 export const DEFAULT_BOOKING_AVAILABILITY: BookingAvailability = {
   blockedDays: DEFAULT_BLOCKED_DAYS,
+  dateBlocks: [],
   timePeriods: BOOKING_TIME_OPTIONS.map((option) => {
     const [start, end] = option.split(' - ');
     return {
@@ -18,3 +19,37 @@ export const DEFAULT_BOOKING_AVAILABILITY: BookingAvailability = {
     };
   }),
 };
+
+export function dateBlockMatches(date: string, block: BookingDateBlock): boolean {
+  if (date < block.date) return false;
+  switch (block.recurrence ?? 'none') {
+    case 'weekly':
+      return (
+        new Date(`${date}T00:00:00Z`).getUTCDay() ===
+        new Date(`${block.date}T00:00:00Z`).getUTCDay()
+      );
+    case 'monthly':
+      return date.slice(8) === block.date.slice(8);
+    case 'yearly':
+      return date.slice(5) === block.date.slice(5);
+    case 'none':
+      return date === block.date;
+  }
+}
+
+export function isDateBlocked(
+  date: string,
+  timePeriod: TimePeriod,
+  blocks: BookingDateBlock[],
+): boolean {
+  return blocks.some(
+    (block) =>
+      dateBlockMatches(date, block) &&
+      (!block.timePeriod || periodsOverlap(timePeriod, block.timePeriod)),
+  );
+}
+
+export function periodsOverlap(first: TimePeriod, second: TimePeriod): boolean {
+  const minutes = (time: TimePeriod['start']) => Number(time.hour) * 60 + Number(time.minute);
+  return minutes(first.start) < minutes(second.end) && minutes(first.end) > minutes(second.start);
+}

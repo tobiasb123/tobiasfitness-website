@@ -19,6 +19,7 @@ import {
 import { UserProfile } from '@models/auth/interfaces';
 import { DocumentFile } from '@models/storage';
 import { TRAINING_SECTION_LABELS, TRAINING_SECTIONS, TrainingProgram, TrainingSection } from '@models/training';
+import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList } from '@angular/cdk/drag-drop';
 import { intensityLabel, IntensityUnit, parseIntensity, repsLabel, RepsType } from '@models/training/intensity';
 import { ToastService } from '../../../core/services/toast/toast.service';
 import moment from '../../../core/helpers/date-time';
@@ -66,9 +67,11 @@ const createExerciseGroup = (
   return group;
 };
 
+type ProgramSort = 'default' | 'title' | 'user' | 'exercises-desc' | 'exercises-asc';
+
 @Component({
   selector: 'app-training-program-editor',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, CdkDropList, CdkDrag, CdkDragHandle],
   templateUrl: './training-program-editor.component.html',
   styleUrl: './training-program-editor.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -89,6 +92,21 @@ export class TrainingProgramEditorComponent implements OnInit {
   readonly deletingId = signal<string | null>(null);
   readonly loading = signal(true);
   readonly pickerOpen = signal(false);
+  private readonly expandedIds = signal<ReadonlySet<string>>(new Set());
+
+  isExpanded(id: string): boolean {
+    return this.expandedIds().has(id);
+  }
+
+  toggleExpanded(id: string): void {
+    this.expandedIds.update((ids) => {
+      const next = new Set(ids);
+      if (!next.delete(id)) {
+        next.add(id);
+      }
+      return next;
+    });
+  }
   private readonly initialWeightDates = new Map<string, string>();
   readonly pickerSection = signal<TrainingSection>('training');
   readonly sectionOptions = TRAINING_SECTIONS.map((value) => ({
@@ -110,6 +128,43 @@ export class TrainingProgramEditorComponent implements OnInit {
       `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`),
     ),
   );
+
+  readonly programSearch = signal('');
+  readonly programSort = signal<ProgramSort>('default');
+  readonly programSortOptions: { value: ProgramSort; label: string }[] = [
+    { value: 'default', label: 'Standard' },
+    { value: 'title', label: 'Programnavn (A–Å)' },
+    { value: 'user', label: 'Brugernavn (A–Å)' },
+    { value: 'exercises-desc', label: 'Flest øvelser' },
+    { value: 'exercises-asc', label: 'Færrest øvelser' },
+  ];
+  readonly visiblePrograms = computed(() => {
+    const term = this.programSearch().trim().toLowerCase();
+    const isCount = /^\d+$/.test(term);
+    const sort = this.programSort();
+    const programs = this.programs().filter(
+      (program) =>
+        !term ||
+        (isCount && program.exercises.length === Number(term)) ||
+        program.title.toLowerCase().includes(term) ||
+        this.userName(program.assignedToUid).toLowerCase().includes(term),
+    );
+
+    switch (sort) {
+      case 'title':
+        return programs.sort((a, b) => a.title.localeCompare(b.title, 'da'));
+      case 'user':
+        return programs.sort((a, b) =>
+          this.userName(a.assignedToUid).localeCompare(this.userName(b.assignedToUid), 'da'),
+        );
+      case 'exercises-desc':
+        return programs.sort((a, b) => b.exercises.length - a.exercises.length);
+      case 'exercises-asc':
+        return programs.sort((a, b) => a.exercises.length - b.exercises.length);
+      default:
+        return programs;
+    }
+  });
 
   readonly exercises = new FormArray<ReturnType<typeof createExerciseGroup>>([]);
   readonly form = new FormGroup({
@@ -154,10 +209,11 @@ export class TrainingProgramEditorComponent implements OnInit {
   }
 
   addFromLibrary(): void {
-    const selected = new Set(this.selectedIds());
+    const library = new Map(this.library().map((entry: DocumentFile) => [entry.id, entry]));
 
-    this.library()
-      .filter((entry: DocumentFile) => selected.has(entry.id) && entry.exercise)
+    this.selectedIds()
+      .map((id) => library.get(id))
+      .filter((entry): entry is DocumentFile => !!entry?.exercise)
       .forEach((item) =>
         this.exercises.push(
           createExerciseGroup({
@@ -192,47 +248,20 @@ export class TrainingProgramEditorComponent implements OnInit {
     this.exercises.removeAt(index);
   }
 
-  moveExercise(index: number, direction: -1 | 1): void {
-    const section = this.exercises.at(index).controls.section.value;
-    let target = index + direction;
-
-    // Skip over exercises that belong to other sections
-    while (
-      target >= 0 &&
-      target < this.exercises.length &&
-      this.exercises.at(target).controls.section.value !== section
-    ) {
-      target += direction;
-    }
-
-    if (target < 0 || target >= this.exercises.length) {
+  dropExercise(event: CdkDragDrop<TrainingSection>): void {
+    if (event.previousIndex === event.currentIndex) {
       return;
     }
 
-    const group = this.exercises.at(index);
+    const sectionIndexes = this.exercises.controls
+      .map((group, index) => (group.controls.section.value === event.container.data ? index : -1))
+      .filter((index) => index !== -1);
+    const from = sectionIndexes[event.previousIndex];
+    const to = sectionIndexes[event.currentIndex];
+    const group = this.exercises.at(from);
 
-    this.exercises.removeAt(index);
-    this.exercises.insert(target, group);
-  }
-
-  isFirstInSection(index: number): boolean {
-    return this.neighbourInSection(index, -1) === -1;
-  }
-
-  isLastInSection(index: number): boolean {
-    return this.neighbourInSection(index, 1) === -1;
-  }
-
-  private neighbourInSection(index: number, direction: -1 | 1): number {
-    const section = this.exercises.at(index).controls.section.value;
-
-    for (let i = index + direction; i >= 0 && i < this.exercises.length; i += direction) {
-      if (this.exercises.at(i).controls.section.value === section) {
-        return i;
-      }
-    }
-
-    return -1;
+    this.exercises.removeAt(from);
+    this.exercises.insert(to, group);
   }
 
   edit(program: TrainingProgram): void {

@@ -10,6 +10,7 @@ import {
   deleteBookingRequestAction,
   editBookingRequestAction,
   loadUsersAction,
+  updateUserSuccessAction,
 } from './admin.actions';
 import {
   selectAdminBookingCommandCompleted,
@@ -41,6 +42,10 @@ export class AdminFacade {
 
   public editBooking(booking: Booking): void {
     this.store.dispatch(editBookingRequestAction({ booking }));
+  }
+
+  public updateUser(user: UserProfile): void {
+    this.store.dispatch(updateUserSuccessAction({ user }));
   }
 
   public deleteBooking(id: string): void {
