@@ -63,19 +63,18 @@
           @for (section of instructionSections(); track $index) {
             <div class="instruction-section">
               <h4>{{ section.title }}</h4>
-              @for (step of section.steps; track $index) {
-                <div class="instruction-step-item">
-                  <label class="instruction-step-header">
-                    {{ $index + 1 }}.
+              <ol class="instruction-steps">
+                @for (step of section.steps; track $index) {
+                  <li class="instruction-step-item">
                     @if (step.title.trim()) {
                       <strong>{{ step.title }}:</strong>
                     }
-                  </label>
-                  @if (step.description.trim()) {
-                    <p class="instruction-step-description">{{ step.description }}</p>
-                  }
-                </div>
-              }
+                    @if (step.description.trim()) {
+                      <span class="instruction-step-description">{{ step.description }}</span>
+                    }
+                  </li>
+                }
+              </ol>
             </div>
           }
         </div>

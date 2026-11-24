@@ -29,6 +29,9 @@ describe('MealPrepViewComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('Rice');
     expect(fixture.nativeElement.textContent).toContain('Cook');
     expect(fixture.nativeElement.textContent).toContain('100');
+    expect(fixture.nativeElement.querySelector('.instruction-steps li').textContent).toContain(
+      'Cook',
+    );
     const originalGroups = component.ingredientGroups();
     fixture.detectChanges();
     expect(component.ingredientGroups()).toBe(originalGroups);
@@ -38,7 +41,16 @@ describe('MealPrepViewComponent', () => {
       recipe: {
         ...document.recipe,
         ingredientGroups: [{ title: 'Group', items: ['Beans'] }],
-        instructionSections: [{ title: 'Steps', steps: [{ title: '', description: 'Mix' }] }],
+        instructionSections: [
+          {
+            title: 'Steps',
+            steps: [
+              { title: 'A longer step title', description: 'Mix thoroughly' },
+              { title: '', description: 'Cook' },
+              { title: 'Finish', description: '' },
+            ],
+          },
+        ],
         nutritionPerServing: [{ name: 'Fiber', value: '10', unit: 'g' }],
         storageNotes: [{ title: ' Cold ', description: ' Refrigerate ' }],
       },
@@ -51,5 +63,17 @@ describe('MealPrepViewComponent', () => {
     expect(text).toContain('Refrigerate');
     expect(text).not.toContain('Rice');
     expect(component.storageNotes()).toEqual([{ title: 'Cold', description: 'Refrigerate' }]);
+
+    const steps: NodeListOf<HTMLLIElement> =
+      fixture.nativeElement.querySelectorAll('.instruction-steps > li');
+    expect(steps.length).toBe(3);
+    expect(steps[0].querySelector('strong')?.textContent).toBe('A longer step title:');
+    expect(steps[0].querySelector('.instruction-step-description')?.textContent).toBe(
+      'Mix thoroughly',
+    );
+    expect(steps[1].querySelector('strong')).toBeNull();
+    expect(steps[1].textContent).toContain('Cook');
+    expect(steps[2].querySelector('strong')?.textContent).toBe('Finish:');
+    expect(steps[2].querySelector('.instruction-step-description')).toBeNull();
   });
 });

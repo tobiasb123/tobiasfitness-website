@@ -143,32 +143,31 @@ img {
   color: #334155;
 }
 
-.instruction-section label {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
 .instruction-section strong {
   color: #0f172a;
 }
 
-.instruction-step-item {
-  display: flex;
+.instruction-steps {
+  margin: 0;
+  padding-left: 1.5em;
+  color: #334155;
 }
 
-.instruction-step-header {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: baseline;
+.instruction-step-item {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.instruction-step-item + .instruction-step-item {
+  margin-top: 8px;
 }
 
 .instruction-step-description {
-  margin: 0;
-  padding-left: 8px;
   color: #475569;
-  line-height: 1.5;
+}
+
+.instruction-step-item strong + .instruction-step-description {
+  margin-left: 0.4em;
 }
 
 .storage-note-item {
