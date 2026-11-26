@@ -8,7 +8,7 @@ import {
 } from '@models/training';
 import { FirebaseService } from '@modules/firebase';
 import { UploadTaskSnapshot } from 'firebase/storage';
-import { StorageFunctions } from '../../meal-prep/services/storage-functions.service';
+import { StorageFunctions } from '../../recipes/services/storage-functions.service';
 
 @Injectable({ providedIn: 'root' })
 export class TrainingProgramService {

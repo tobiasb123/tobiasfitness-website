@@ -20,8 +20,8 @@
   ></app-prices-services-list>
 
   @if (isLoggedIn()) {
-    <a class="to-contact" (click)="navigateTo('contact')">Bestil Tid</a>
+    <a class="to-booking" (click)="navigateTo('booking')">Bestil Tid</a>
   } @else {
-    <a class="to-contact" (click)="navigateTo('signin')">Bestil Tid</a>
+    <a class="to-booking" (click)="navigateTo('signin')">Bestil Tid</a>
   }
 </div>

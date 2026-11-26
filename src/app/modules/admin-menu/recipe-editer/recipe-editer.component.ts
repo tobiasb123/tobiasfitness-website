@@ -27,21 +27,21 @@ import {
   RecipeNutritionRow,
   RecipeStorageNote,
 } from '@models/storage';
-import { RecipesFacade } from '@modules/meal-prep';
+import { RecipesFacade } from '@modules/recipes';
 import { uploadPercentage } from '../../core/helpers/upload-progress';
 import { ToastService } from '../../core/services/toast/toast.service';
-import { RecipeReceiverPickerComponent } from '../../meal-prep/components/recipe-receiver-picker/recipe-receiver-picker.component';
-import { StorageFunctions } from '../../meal-prep/services/storage-functions.service';
+import { RecipeReceiverPickerComponent } from '../../recipes/components/recipe-receiver-picker/recipe-receiver-picker.component';
+import { StorageFunctions } from '../../recipes/services/storage-functions.service';
 import {
   flattenIngredients,
   flattenInstructions,
   normalizeStorageNotes,
   reorderItems,
-} from '../../meal-prep/utils/recipe-form.util';
+} from '../../recipes/utils/recipe-form.util';
 import {
   getRecipeReceiverUids,
   toRecipeReceiverFields,
-} from '../../meal-prep/utils/recipe-receivers.util';
+} from '../../recipes/utils/recipe-receivers.util';
 
 @Component({
   selector: 'app-recipe-editer',

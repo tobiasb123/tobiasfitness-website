@@ -1,0 +1,12 @@
+<section class="hero" aria-labelledby="recipes-hero-title">
+  <div class="hero-content">
+    <p class="eyebrow">Opskrifter</p>
+    <h1 id="recipes-hero-title" class="headline">Opskrifter</h1>
+
+    @if (isAdmin()) {
+      <p class="hero-intro">Opret og gennemse opskrifter i et enkelt overblik.</p>
+    } @else {
+      <p class="hero-intro">Gennemse opskrifter i et enkelt overblik.</p>
+    }
+  </div>
+</section>

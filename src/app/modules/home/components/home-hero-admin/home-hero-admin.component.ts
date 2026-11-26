@@ -13,7 +13,7 @@ import {
 } from '@angular/core';
 import { DocumentFile } from '@models/storage';
 import { uploadPercentage } from '../../../core/helpers/upload-progress';
-import { StorageFunctions } from '../../../meal-prep/services/storage-functions.service';
+import { StorageFunctions } from '../../../recipes/services/storage-functions.service';
 
 const MAX_IMAGE_SIZE_BYTES = 25 * 1024 * 1024;
 

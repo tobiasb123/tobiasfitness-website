@@ -19,7 +19,7 @@ import {
 } from '@models/booking/interfaces';
 import { AuthFunctionsService } from '@modules/auth';
 import { Subscription } from 'rxjs';
-import { BookingFacade, ContactFunctionsService } from '../contact';
+import { BookingFacade, BookingFunctionsService } from '../booking';
 import moment from '../core/helpers/date-time';
 import { ToastService } from '../core/services/toast/toast.service';
 
@@ -45,7 +45,7 @@ export class AccountManagementComponent implements OnInit, OnDestroy {
   private authFunctions = inject(AuthFunctionsService);
   private readonly document = inject(DOCUMENT);
   private toast = inject(ToastService);
-  private contactFunctions = inject(ContactFunctionsService);
+  private bookingFunctions = inject(BookingFunctionsService);
   private bookingFacade = inject(BookingFacade);
 
   private readonly allBookings = signal<Booking[]>([]);
@@ -182,7 +182,7 @@ export class AccountManagementComponent implements OnInit, OnDestroy {
 
     this.pendingBookingRequests.update((requests) => ({ ...requests, [booking.id]: 'reschedule' }));
     try {
-      await this.contactFunctions.sendRescheduleMail(request);
+      await this.bookingFunctions.sendRescheduleMail(request);
       this.toast.open('Forespørgsel om omlægning sendt', 'success');
     } catch {
       this.toast.open('Forespørgsel om omlægning kunne ikke sendes', 'error');
@@ -201,7 +201,7 @@ export class AccountManagementComponent implements OnInit, OnDestroy {
 
     this.pendingBookingRequests.update((requests) => ({ ...requests, [booking.id]: 'cancel' }));
     try {
-      await this.contactFunctions.sendCancellationMail(request);
+      await this.bookingFunctions.sendCancellationMail(request);
       this.toast.open('Forespørgsel om aflysning sendt', 'success');
     } catch {
       this.toast.open('Forespørgsel om aflysning kunne ikke sendes', 'error');
@@ -222,7 +222,7 @@ export class AccountManagementComponent implements OnInit, OnDestroy {
     this.scheduleTodayUpdate();
     this.document.addEventListener('visibilitychange', this.refreshToday);
     try {
-      const availability = await this.contactFunctions.getBookingAvailability();
+      const availability = await this.bookingFunctions.getBookingAvailability();
       this.rescheduleTimeOptions.set(availability.timePeriods.map(formatTimePeriodOption));
     } catch {
       this.toast.open('Bookingstiderne kunne ikke hentes. Standardtider vises.', 'warning');

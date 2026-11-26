@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
-import { ContactFunctionsService } from '../../../contact/services/contact-functions/contact-functions.service';
+import { BookingFunctionsService } from '../../../booking/services/booking-functions/booking-functions.service';
 import { ToastService } from '../../../core/services/toast/toast.service';
 import { AdminFunctionsService } from '../../services/admin-functions.service';
 import { BookingAvailabilityComponent } from './booking-availability.component';
@@ -14,7 +14,7 @@ describe('BookingAvailabilityComponent date blocks', () => {
         imports: [BookingAvailabilityComponent],
         providers: [
           {
-            provide: ContactFunctionsService,
+            provide: BookingFunctionsService,
             useValue: {
               getBookingAvailability: vi.fn().mockResolvedValue({
                 blockedDays: [],
@@ -49,7 +49,7 @@ describe('BookingAvailabilityComponent date blocks', () => {
       imports: [BookingAvailabilityComponent],
       providers: [
         {
-          provide: ContactFunctionsService,
+          provide: BookingFunctionsService,
           useValue: {
             getBookingAvailability: vi.fn().mockResolvedValue({
               blockedDays: [],
@@ -124,7 +124,7 @@ describe('BookingAvailabilityComponent date blocks', () => {
       imports: [BookingAvailabilityComponent],
       providers: [
         {
-          provide: ContactFunctionsService,
+          provide: BookingFunctionsService,
           useValue: {
             getBookingAvailability: vi.fn().mockResolvedValue({
               blockedDays: [3],

@@ -1,9 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 import { DocumentFile } from '@models/storage';
-import { RecipesFacade } from '@modules/meal-prep';
+import { RecipesFacade } from '@modules/recipes';
 import { vi } from 'vitest';
 import { ToastService } from '../../core/services/toast/toast.service';
-import { StorageFunctions } from '../../meal-prep/services/storage-functions.service';
+import { StorageFunctions } from '../../recipes/services/storage-functions.service';
 import { RecipeEditerComponent } from './recipe-editer.component';
 
 describe('RecipeEditerComponent category', () => {

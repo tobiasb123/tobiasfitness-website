@@ -11,7 +11,7 @@
   } @else {
     <div class="recipe-grid">
       @for (recipe of recipes(); track recipe.id) {
-        <app-meal-prep-recipe-card
+        <app-recipes-recipe-card
           [recipe]="recipe"
           [receiverLabel]="getRecipeOwnerLabel(recipe)"
           [active]="isRecipeSelected(recipe.id)"

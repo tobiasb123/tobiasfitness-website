@@ -7,7 +7,7 @@ import { AuthFacade } from '@modules/auth';
 import { FirebaseError } from 'firebase/app';
 import { uploadPercentage } from '../core/helpers/upload-progress';
 import { ToastService } from '../core/services/toast/toast.service';
-import { StorageFunctions } from '../meal-prep/services/storage-functions.service';
+import { StorageFunctions } from '../recipes/services/storage-functions.service';
 
 @Component({
   selector: 'app-create-review',

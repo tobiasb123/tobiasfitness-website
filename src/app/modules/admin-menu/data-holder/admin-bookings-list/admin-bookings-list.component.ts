@@ -25,7 +25,7 @@ import { ADMIN_CALENDAR_BOOKING_DURATIONS } from '@models/booking/booking-time-o
 import { Booking, BookingAvailability, TimePeriod } from '@models/booking/interfaces';
 import { BookingFacade } from '@modules/booking';
 import moment from 'moment-timezone';
-import { ContactFunctionsService } from '../../../contact/services/contact-functions/contact-functions.service';
+import { BookingFunctionsService } from '../../../booking/services/booking-functions/booking-functions.service';
 import { ToastService } from '../../../core/services/toast/toast.service';
 import { FIREBASE_FUNCTIONS_BASE_URL } from '../../../firebase/tokens/firebase-functions-base-url.token';
 import { AdminFunctionsService } from '../../services/admin-functions.service';
@@ -64,7 +64,7 @@ export class AdminBookingsListComponent {
   private readonly adminFunctions = inject(AdminFunctionsService);
   private readonly bookingFacade = inject(BookingFacade);
   private readonly toast = inject(ToastService);
-  private readonly contactFunctions = inject(ContactFunctionsService);
+  private readonly bookingFunctions = inject(BookingFunctionsService);
   private readonly injector = inject(Injector);
   private readonly document = inject(DOCUMENT);
   private readonly calendar = viewChild.required<ElementRef<HTMLElement>>('calendar');
@@ -218,7 +218,7 @@ export class AdminBookingsListComponent {
     this.availabilityError.set('');
     this.availability.set(null);
     try {
-      const availability = await this.contactFunctions.getBookingAvailability();
+      const availability = await this.bookingFunctions.getBookingAvailability();
       if (version !== this.availabilityLoadVersion) return;
       const durations = availability.timePeriods.map((period) =>
         this.minutes(period.end) - this.minutes(period.start),

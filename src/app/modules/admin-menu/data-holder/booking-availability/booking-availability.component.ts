@@ -15,7 +15,7 @@ import {
 import { dateBlockMatches } from '@models/booking/booking-availability';
 import { AdminFunctionsService } from '../../services/admin-functions.service';
 import { ToastService } from '../../../core/services/toast/toast.service';
-import { ContactFunctionsService } from '../../../contact/services/contact-functions/contact-functions.service';
+import { BookingFunctionsService } from '../../../booking/services/booking-functions/booking-functions.service';
 
 interface EditableTimePeriod {
   start: string;
@@ -30,7 +30,7 @@ interface EditableTimePeriod {
 })
 export class BookingAvailabilityComponent implements OnInit, OnDestroy {
   private readonly adminFunctions = inject(AdminFunctionsService);
-  private readonly contactFunctions = inject(ContactFunctionsService);
+  private readonly bookingFunctions = inject(BookingFunctionsService);
   private readonly toast = inject(ToastService);
   private readonly today = signal(this.dateValue(new Date()));
   private midnightTimer: ReturnType<typeof setTimeout> | undefined;
@@ -118,7 +118,7 @@ export class BookingAvailabilityComponent implements OnInit, OnDestroy {
     this.loadError.set('');
 
     try {
-      const availability = await this.contactFunctions.getBookingAvailability();
+      const availability = await this.bookingFunctions.getBookingAvailability();
       this.periods.set(
         availability.timePeriods.map((period) => ({
           start: this.formatTime(period.start.hour, period.start.minute),

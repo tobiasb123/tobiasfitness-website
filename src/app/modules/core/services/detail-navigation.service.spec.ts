@@ -9,9 +9,9 @@ import { DocumentFile } from '@models/storage';
 import { TrainingProgram } from '@models/training';
 import { filter, firstValueFrom, of } from 'rxjs';
 import { AdminFacade } from '../../admin-menu';
-import { MealPrepComponent } from '../../meal-prep/meal-prep.component';
-import { StorageFunctions } from '../../meal-prep/services/storage-functions.service';
-import { RecipesFacade } from '../../meal-prep/store/recipes.facade';
+import { RecipesComponent } from '../../recipes/recipes.component';
+import { StorageFunctions } from '../../recipes/services/storage-functions.service';
+import { RecipesFacade } from '../../recipes/store/recipes.facade';
 import { TrainingProgramService } from '../../training-program/services/training-program.service';
 import { TrainingProgramComponent } from '../../training-program/training-program.component';
 import { ToastService } from './toast/toast.service';
@@ -56,7 +56,7 @@ describe('detail navigation on feature routes', () => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([
-          { path: 'meal-prep', component: MealPrepComponent },
+          { path: 'recipes', component: RecipesComponent },
           { path: 'training-program', component: TrainingProgramComponent },
         ]),
         provideLocationMocks(),
@@ -81,7 +81,7 @@ describe('detail navigation on feature routes', () => {
   });
 
   for (const [path, card, parameter] of [
-    ['meal-prep', '.recipe-card', 'recipe=recipe-1'],
+    ['recipes', '.recipe-card', 'recipe=recipe-1'],
     ['training-program', '.card', 'program=program-1'],
   ]) {
     it(`keeps ${path} active when browser history returns from a detail`, async () => {

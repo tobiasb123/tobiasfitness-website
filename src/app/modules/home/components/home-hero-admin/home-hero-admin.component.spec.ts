@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { DocumentFile } from '@models/storage';
 import { vi } from 'vitest';
-import { StorageFunctions } from '../../../meal-prep/services/storage-functions.service';
+import { StorageFunctions } from '../../../recipes/services/storage-functions.service';
 import { HomeHeroAdminComponent } from './home-hero-admin.component';
 
 describe('HomeHeroAdminComponent image previews', () => {

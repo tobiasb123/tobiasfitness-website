@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { AuthFunctionsService } from '@modules/auth';
 import { BookingFacade } from '@modules/booking';
-import { RecipesFacade } from '@modules/meal-prep';
+import { RecipesFacade } from '@modules/recipes';
 import { of } from 'rxjs';
 import { vi } from 'vitest';
 import { ToastService } from '../../core/services/toast/toast.service';

@@ -20,9 +20,9 @@ export const routes: RouteExt[] = [
     showInNavList: true,
   },
   {
-    path: 'meal-prep',
+    path: 'recipes',
     loadComponent: () =>
-      import('./modules/meal-prep/meal-prep.component').then((m) => m.MealPrepComponent),
+      import('./modules/recipes/recipes.component').then((m) => m.RecipesComponent),
     displayName: 'Opskrifter',
     showInNavList: true,
   },
@@ -43,9 +43,9 @@ export const routes: RouteExt[] = [
     showInNavList: true,
   },
   {
-    path: 'contact',
+    path: 'booking',
     loadComponent: () =>
-      import('./modules/contact/components/contact.component').then((m) => m.ContactComponent),
+      import('./modules/booking/components/booking.component').then((m) => m.BookingComponent),
     displayName: 'Bestil Tid',
     showInNavList: true,
   },

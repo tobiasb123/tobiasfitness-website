@@ -4,7 +4,7 @@ import { Router } from '@angular/router';
 import { AuthFacade } from '@modules/auth';
 import { vi } from 'vitest';
 import { ToastService } from '../core/services/toast/toast.service';
-import { StorageFunctions } from '../meal-prep/services/storage-functions.service';
+import { StorageFunctions } from '../recipes/services/storage-functions.service';
 import { CreateReviewComponent } from './create-review.component';
 
 describe('CreateReviewComponent image upload', () => {

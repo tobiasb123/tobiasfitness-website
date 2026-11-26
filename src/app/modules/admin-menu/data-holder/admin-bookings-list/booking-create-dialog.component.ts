@@ -12,7 +12,7 @@ import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angula
 import { UserProfile } from '@models/auth/interfaces';
 import { Service } from '@models/booking/interfaces';
 import { BookingFacade } from '@modules/booking';
-import { ContactFunctionsService } from '../../../contact/services/contact-functions/contact-functions.service';
+import { BookingFunctionsService } from '../../../booking/services/booking-functions/booking-functions.service';
 import { ToastService } from '../../../core/services/toast/toast.service';
 import { AdminFunctionsService } from '../../services/admin-functions.service';
 
@@ -182,7 +182,7 @@ import { AdminFunctionsService } from '../../services/admin-functions.service';
 })
 export class BookingCreateDialogComponent {
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
-  private readonly contact = inject(ContactFunctionsService);
+  private readonly booking = inject(BookingFunctionsService);
   private readonly admin = inject(AdminFunctionsService);
   private readonly facade = inject(BookingFacade);
   private readonly toast = inject(ToastService);
@@ -240,7 +240,7 @@ export class BookingCreateDialogComponent {
     this.loading.set(true);
     this.loadError.set('');
     try {
-      const services = await this.contact.getServices();
+      const services = await this.booking.getServices();
       if (version === this.loadVersion) this.services.set(services);
     } catch {
       if (version === this.loadVersion)

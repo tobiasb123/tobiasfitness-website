@@ -15,7 +15,7 @@ import { AUTH_STATE, AuthFunctionsService } from '@modules/auth';
 import { ToastService } from '@modules/core';
 import { Subscription } from 'rxjs';
 import { uploadPercentage } from '../../core/helpers/upload-progress';
-import { ServicesFacade, ServiceUpdateState } from '../../contact';
+import { ServicesFacade, ServiceUpdateState } from '../../booking';
 import { PricesAdminPanelComponent } from './prices-admin-panel/prices-admin-panel.component';
 import { PricesServicesListComponent } from './prices-services-list/prices-services-list.component';
 

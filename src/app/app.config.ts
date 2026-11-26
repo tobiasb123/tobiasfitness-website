@@ -27,7 +27,7 @@ import {
   provideFirebaseAuth,
   provideFirebaseFunctions,
 } from '@modules/firebase';
-import { RecipesEffects, recipesFeature, recipesReducer } from '@modules/meal-prep';
+import { RecipesEffects, recipesFeature, recipesReducer } from '@modules/recipes';
 import { provideEffects } from '@ngrx/effects';
 import { provideStore } from '@ngrx/store';
 import { provideStoreDevtools } from '@ngrx/store-devtools';

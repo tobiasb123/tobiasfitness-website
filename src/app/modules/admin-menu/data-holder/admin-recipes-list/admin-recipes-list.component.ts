@@ -1,12 +1,12 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { UserProfile } from '@models/auth/interfaces';
 import { DocumentFile } from '@models/storage';
-import { MealPrepRecipeCardComponent } from '../../../meal-prep/components/meal-prep-recipe-card/meal-prep-recipe-card.component';
-import { getRecipeReceiverUids } from '../../../meal-prep/utils/recipe-receivers.util';
+import { RecipesRecipeCardComponent } from '../../../recipes/components/recipes-recipe-card/recipes-recipe-card.component';
+import { getRecipeReceiverUids } from '../../../recipes/utils/recipe-receivers.util';
 
 @Component({
   selector: 'app-admin-recipes-list',
-  imports: [MealPrepRecipeCardComponent],
+  imports: [RecipesRecipeCardComponent],
   templateUrl: './admin-recipes-list.component.html',
   styleUrl: './admin-recipes-list.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

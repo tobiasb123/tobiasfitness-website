@@ -3,7 +3,7 @@ import { Router } from '@angular/router';
 import { UserProfile } from '@models/auth/interfaces';
 import { DocumentFile } from '@models/storage';
 import { AuthFunctionsService } from '@modules/auth';
-import { StorageFunctions } from '../../meal-prep/services/storage-functions.service';
+import { StorageFunctions } from '../../recipes/services/storage-functions.service';
 import { HomeHeroComponent } from './home-hero/home-hero.component';
 import { HomeIntroComponent } from './home-intro/home-intro.component';
 import { HomeProcessComponent } from './home-process/home-process.component';

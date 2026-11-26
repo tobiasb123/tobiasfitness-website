@@ -2,7 +2,7 @@ import { inject, Injectable } from '@angular/core';
 import { Actions, createEffect, ofType } from '@ngrx/effects';
 import { FirebaseError } from 'firebase/app';
 import { catchError, exhaustMap, map, mergeMap, of } from 'rxjs';
-import { deleteBookingAction, updateBookingAction } from '../../contact/store/booking.actions';
+import { deleteBookingAction, updateBookingAction } from '../../booking/store/booking.actions';
 import { AdminFunctionsService } from '../services/admin-functions.service';
 import {
   deleteBookingFailAction,

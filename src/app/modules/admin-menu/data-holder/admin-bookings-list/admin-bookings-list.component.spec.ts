@@ -5,7 +5,7 @@ import { By } from '@angular/platform-browser';
 import { Booking, BookingAvailability } from '@models/booking/interfaces';
 import { BookingFacade } from '@modules/booking';
 import { vi } from 'vitest';
-import { ContactFunctionsService } from '../../../contact/services/contact-functions/contact-functions.service';
+import { BookingFunctionsService } from '../../../booking/services/booking-functions/booking-functions.service';
 import { ToastService } from '../../../core/services/toast/toast.service';
 import { FIREBASE_FUNCTIONS_BASE_URL } from '../../../firebase/tokens/firebase-functions-base-url.token';
 import { AdminFunctionsService } from '../../services/admin-functions.service';
@@ -38,7 +38,7 @@ describe('admin booking calendar', () => {
   };
   const facade = { updateBooking: vi.fn(), deleteBooking: vi.fn(), newBooking: vi.fn() };
   const toast = { open: vi.fn() };
-  const contact = {
+  const bookingFunctions = {
     getBookingAvailability: vi.fn<() => Promise<BookingAvailability>>().mockResolvedValue({
       timePeriods: [{ start: { hour: '09', minute: '00' }, end: { hour: '10', minute: '00' } }],
       blockedDays: [],
@@ -55,7 +55,7 @@ describe('admin booking calendar', () => {
         { provide: AdminFunctionsService, useValue: admin },
         { provide: BookingFacade, useValue: facade },
         { provide: ToastService, useValue: toast },
-        { provide: ContactFunctionsService, useValue: contact },
+        { provide: BookingFunctionsService, useValue: bookingFunctions },
         { provide: FIREBASE_FUNCTIONS_BASE_URL, useValue: 'https://example.test/functions' },
       ],
     });
@@ -474,7 +474,7 @@ describe('admin booking calendar', () => {
     expect(fixture.componentInstance.availability()?.timePeriods[0].end.minute).toBe('00');
     fixture.componentRef.setInput('active', false);
     fixture.detectChanges();
-    contact.getBookingAvailability.mockResolvedValueOnce({
+    bookingFunctions.getBookingAvailability.mockResolvedValueOnce({
       timePeriods: [{ start: { hour: '09', minute: '00' }, end: { hour: '09', minute: '30' } }],
       blockedDays: [],
       dateBlocks: [],
@@ -487,7 +487,7 @@ describe('admin booking calendar', () => {
   });
 
   it('shows recurring and partial customer blocks without disabling admin booking', async () => {
-    contact.getBookingAvailability.mockResolvedValueOnce({
+    bookingFunctions.getBookingAvailability.mockResolvedValueOnce({
       timePeriods: [{ start: { hour: '09', minute: '00' }, end: { hour: '10', minute: '00' } }],
       blockedDays: [1],
       dateBlocks: [
@@ -647,7 +647,7 @@ describe('admin booking calendar', () => {
   });
 
   it('offers only durations that fit before another booking in fullscreen', async () => {
-    contact.getBookingAvailability.mockResolvedValueOnce({
+    bookingFunctions.getBookingAvailability.mockResolvedValueOnce({
       blockedDays: [],
       dateBlocks: [],
       timePeriods: [

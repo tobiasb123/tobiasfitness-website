@@ -1,7 +1,7 @@
 import { Component, effect, ElementRef, input, output, signal, viewChild } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { Service } from '@models/booking/interfaces';
-import { ServiceUpdateState } from '../../../contact/store/services.selectors';
+import { ServiceUpdateState } from '../../../booking/store/services.selectors';
 import { LoadingSpinnerComponent } from '../../../core/components/loading-spinner/loading-spinner.component';
 import { PricesServicesHeaderComponent } from '../prices-services-header/prices-services-header.component';
 

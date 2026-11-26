@@ -5,7 +5,7 @@ import { Booking } from '@models/booking/interfaces';
 import { AuthFunctionsService } from '@modules/auth';
 import { BehaviorSubject } from 'rxjs';
 import { vi } from 'vitest';
-import { BookingFacade, ContactFunctionsService } from '../contact';
+import { BookingFacade, BookingFunctionsService } from '../booking';
 import moment from '../core/helpers/date-time';
 import { ToastService } from '../core/services/toast/toast.service';
 import { AccountManagementComponent } from './account-management.component';
@@ -49,7 +49,7 @@ describe('AccountManagementComponent bookings', () => {
         { provide: AuthFunctionsService, useValue: { currentUserProfile, updateDetails } },
         { provide: BookingFacade, useValue: { getBookings } },
         {
-          provide: ContactFunctionsService,
+          provide: BookingFunctionsService,
           useValue: { getBookingAvailability: vi.fn().mockResolvedValue({ timePeriods: [] }) },
         },
         { provide: ToastService, useValue: { open: vi.fn() } },
@@ -104,7 +104,7 @@ describe('AccountManagementComponent bookings', () => {
         { provide: AuthFunctionsService, useValue: { currentUserProfile } },
         { provide: BookingFacade, useValue: { getBookings: () => bookings.asObservable() } },
         {
-          provide: ContactFunctionsService,
+          provide: BookingFunctionsService,
           useValue: { getBookingAvailability: vi.fn().mockResolvedValue({ timePeriods: [] }) },
         },
         { provide: ToastService, useValue: { open: vi.fn() } },
@@ -155,7 +155,7 @@ describe('AccountManagementComponent bookings', () => {
         { provide: AuthFunctionsService, useValue: { currentUserProfile: signal(undefined) } },
         { provide: BookingFacade, useValue: { getBookings: () => new BehaviorSubject([]) } },
         {
-          provide: ContactFunctionsService,
+          provide: BookingFunctionsService,
           useValue: { getBookingAvailability: vi.fn().mockRejectedValue(new Error('Unavailable')) },
         },
         { provide: ToastService, useValue: toast },
@@ -188,7 +188,7 @@ describe('AccountManagementComponent bookings', () => {
         },
         { provide: BookingFacade, useValue: { getBookings: () => new BehaviorSubject([]) } },
         {
-          provide: ContactFunctionsService,
+          provide: BookingFunctionsService,
           useValue: { getBookingAvailability: vi.fn().mockResolvedValue({ timePeriods: [] }) },
         },
         { provide: ToastService, useValue: toast },

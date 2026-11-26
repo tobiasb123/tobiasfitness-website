@@ -5,8 +5,8 @@ import { Service } from '@models/booking/interfaces';
 import { AUTH_STATE, AuthFunctionsService } from '@modules/auth';
 import { BehaviorSubject, of } from 'rxjs';
 import { vi } from 'vitest';
-import { ServicesFacade } from '../../contact';
-import { ServiceUpdateState } from '../../contact/store/services.selectors';
+import { ServicesFacade } from '../../booking';
+import { ServiceUpdateState } from '../../booking/store/services.selectors';
 import { ToastService } from '../../core/services/toast/toast.service';
 import { PricesComponent } from './prices.component';
 

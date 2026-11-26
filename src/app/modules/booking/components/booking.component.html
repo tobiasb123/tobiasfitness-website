@@ -1,0 +1,39 @@
+<div class="form-container">
+  <app-booking-header></app-booking-header>
+  <form [formGroup]="formGroup" (submit)="onSubmit($event)">
+    <app-booking-service-step
+      [services]="serviceFormComponents()"
+      [loading]="servicesLoading()"
+      [error]="servicesError()"
+      [active]="currentStep() === 'service'"
+      [selectedService]="selectedService()"
+      (serviceSelected)="onServiceSelected($event)"
+      (nextRequested)="goToSchedule()"
+    ></app-booking-service-step>
+
+    @if (currentStep() === 'schedule' && scheduleLoading()) {
+      <p class="schedule-message loading-description" role="status">Henter bookingstider...</p>
+    } @else if (currentStep() === 'schedule' && scheduleError()) {
+      <div class="schedule-message" role="alert">
+        <p>{{ scheduleError() }}</p>
+        <button type="button" (click)="loadSchedule()">Prøv igen</button>
+        <button type="button" (click)="goToService()">Tilbage</button>
+      </div>
+    }
+
+    @if (!scheduleLoading() && !scheduleError()) {
+      <app-booking-schedule-step
+        [active]="currentStep() === 'schedule'"
+        [showButtonGroup]="showButtonGroup()"
+        [hourOptions]="hourOptions()"
+        [blockedWeekdays]="blockedDays()"
+        [dateBlocks]="dateBlocks()"
+        [bookedSlots]="bookedSlots()"
+        [isBooking]="isBooking()"
+        [dateControl]="dateControl"
+        [timeControl]="timeControl"
+        (backRequested)="goToService()"
+      ></app-booking-schedule-step>
+    }
+  </form>
+</div>

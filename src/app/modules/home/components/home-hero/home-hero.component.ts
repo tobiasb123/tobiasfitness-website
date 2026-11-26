@@ -89,6 +89,6 @@ export class HomeHeroComponent {
   }
 
   bookAppointment(): void {
-    this.router.navigate([this.authState() === 'loggedIn' ? 'contact' : 'signin']);
+    this.router.navigate([this.authState() === 'loggedIn' ? 'booking' : 'signin']);
   }
 }
