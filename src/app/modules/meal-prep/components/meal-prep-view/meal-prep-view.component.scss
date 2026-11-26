@@ -47,6 +47,34 @@
   box-shadow: 0 8px 18px rgba(37, 99, 235, 0.2);
 }
 
+.save-note-button {
+  align-self: flex-start;
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease,
+    background 0.2s ease;
+
+  &:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 10px 22px rgba(37, 99, 235, 0.3);
+    background: linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%);
+  }
+
+  &:focus-visible {
+    outline: 3px solid #1d4ed8;
+    outline-offset: 3px;
+  }
+
+  &:active:not(:disabled) {
+    transform: translateY(0);
+  }
+
+  &:disabled {
+    cursor: wait;
+    opacity: 0.7;
+  }
+}
+
 .time-created {
   margin: 0;
   width: 100%;
@@ -81,6 +109,42 @@ img {
   border-radius: 24px;
   border: 1px solid #cfe8ff;
   box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12);
+}
+
+textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  color: #0f172a;
+  background: #fff;
+  font: inherit;
+  resize: vertical;
+
+  &:focus-visible {
+    outline: 3px solid #2563eb;
+    outline-offset: 2px;
+  }
+}
+
+.recipe-note {
+  margin: 0;
+  color: #334155;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.personal-note-actions,
+.personal-note-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.personal-note-error {
+  color: #b91c1c;
 }
 
 .detail-grid {

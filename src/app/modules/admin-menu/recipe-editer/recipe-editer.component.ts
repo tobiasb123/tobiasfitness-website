@@ -8,6 +8,12 @@ import {
   output,
   signal,
 } from '@angular/core';
+import {
+  CdkDrag,
+  CdkDragDrop,
+  CdkDragHandle,
+  CdkDropList,
+} from '@angular/cdk/drag-drop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { UserProfile } from '@models/auth/interfaces';
 import {
@@ -17,6 +23,7 @@ import {
   RECIPE_CATEGORIES,
   RecipeIngredientGroup,
   RecipeInstructionSection,
+  RecipeInstructionStep,
   RecipeNutritionRow,
   RecipeStorageNote,
 } from '@models/storage';
@@ -29,6 +36,7 @@ import {
   flattenIngredients,
   flattenInstructions,
   normalizeStorageNotes,
+  reorderItems,
 } from '../../meal-prep/utils/recipe-form.util';
 import {
   getRecipeReceiverUids,
@@ -37,7 +45,13 @@ import {
 
 @Component({
   selector: 'app-recipe-editer',
-  imports: [ReactiveFormsModule, RecipeReceiverPickerComponent],
+  imports: [
+    CdkDrag,
+    CdkDragHandle,
+    CdkDropList,
+    ReactiveFormsModule,
+    RecipeReceiverPickerComponent,
+  ],
   templateUrl: './recipe-editer.component.html',
   styleUrl: './recipe-editer.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -64,6 +78,7 @@ export class RecipeEditerComponent implements OnDestroy {
     nonNullable: true,
     validators: [Validators.required],
   });
+  readonly noteControl = new FormControl<string>('', { nonNullable: true });
   readonly categoryControl = new FormControl<RecipeCategory | ''>('', { nonNullable: true });
   readonly servingsControl = new FormControl<number | null>(null);
   readonly prepTimeMinutesControl = new FormControl<number | null>(null);
@@ -73,6 +88,7 @@ export class RecipeEditerComponent implements OnDestroy {
   readonly formGroup = new FormGroup({
     receiver: this.receiverControl,
     title: this.titleControl,
+    note: this.noteControl,
     category: this.categoryControl,
     servings: this.servingsControl,
     prepTimeMinutes: this.prepTimeMinutesControl,
@@ -163,6 +179,29 @@ export class RecipeEditerComponent implements OnDestroy {
         };
       }),
     );
+  }
+
+  reorderIngredients(group: RecipeIngredientGroup, fromIndex: number, toIndex: number): void {
+    const groupIndex = this.ingredientGroups().indexOf(group);
+
+    if (groupIndex < 0) {
+      return;
+    }
+
+    this.ingredientGroups.update((groups) =>
+      groups.map((currentGroup, index) =>
+        index === groupIndex
+          ? {
+              ...currentGroup,
+              items: reorderItems(currentGroup.items, fromIndex, toIndex),
+            }
+          : currentGroup,
+      ),
+    );
+  }
+
+  onIngredientDrop(group: RecipeIngredientGroup, event: CdkDragDrop<string[]>): void {
+    this.reorderIngredients(group, event.previousIndex, event.currentIndex);
   }
 
   removeIngredientFromGroup(group: RecipeIngredientGroup, itemIndex: number): void {
@@ -290,6 +329,33 @@ export class RecipeEditerComponent implements OnDestroy {
         };
       }),
     );
+  }
+
+  reorderInstructionSteps(
+    section: RecipeInstructionSection,
+    fromIndex: number,
+    toIndex: number,
+  ): void {
+    const sectionIndex = this.instructionSections().indexOf(section);
+
+    if (sectionIndex < 0) {
+      return;
+    }
+
+    this.instructionSections.update((sections) =>
+      sections.map((currentSection, index) =>
+        index === sectionIndex
+          ? {
+              ...currentSection,
+              steps: reorderItems(currentSection.steps, fromIndex, toIndex),
+            }
+          : currentSection,
+      ),
+    );
+  }
+
+  onInstructionDrop(section: RecipeInstructionSection, event: CdkDragDrop<RecipeInstructionStep[]>): void {
+    this.reorderInstructionSteps(section, event.previousIndex, event.currentIndex);
   }
 
   removeInstructionFromSection(section: RecipeInstructionSection, stepIndex: number): void {
@@ -432,6 +498,7 @@ export class RecipeEditerComponent implements OnDestroy {
 
     const updatedRecipeData: Recipe = {
       title: this.titleControl.value.trim(),
+      note: this.noteControl.value.trim() || undefined,
       ...(this.categoryControl.value ? { category: this.categoryControl.value } : {}),
       ingredients: flattenIngredients(normalizedIngredientGroups),
       instructions: flattenInstructions(normalizedInstructionSections),
@@ -520,6 +587,7 @@ export class RecipeEditerComponent implements OnDestroy {
       this.formGroup.reset();
       this.receiverControl.setValue(['all']);
       this.categoryControl.setValue('');
+      this.noteControl.setValue('');
       this.ingredientGroups.set([]);
       this.instructionSections.set([]);
       this.storageNotes.set([]);
@@ -533,6 +601,7 @@ export class RecipeEditerComponent implements OnDestroy {
 
     this.receiverControl.setValue(getRecipeReceiverUids(document));
     this.titleControl.setValue(recipe.title || '');
+    this.noteControl.setValue(recipe.note || '');
     this.categoryControl.setValue(recipe.category ?? '');
     this.servingsControl.setValue(recipe.servings ?? null);
     this.prepTimeMinutesControl.setValue(recipe.prepTimeMinutes ?? null);

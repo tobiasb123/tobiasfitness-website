@@ -19,6 +19,7 @@ describe('MealPrepCreateComponent category', () => {
     const file = new File(['image'], 'meal.png', { type: 'image/png' });
     Object.defineProperty(fileInput, 'files', { value: [file] });
     component.titleControl.setValue('Meal');
+    component.noteControl.setValue(' Recipe note ');
     let payload: MealPrepCreatePayload | undefined;
     component.submitCreate.subscribe((value) => (payload = value));
     component.onSubmit(new Event('submit') as SubmitEvent);
@@ -32,6 +33,7 @@ describe('MealPrepCreateComponent category', () => {
     component.categoryControl.setValue('snack');
     component.onSubmit(new Event('submit') as SubmitEvent);
     expect(payload?.recipe.category).toBe('snack');
+    expect(payload?.recipe.note).toBe('Recipe note');
     expect(payload?.file).toBe(file);
     component.resetForm();
     expect(component.categoryControl.value).toBe('');
@@ -76,5 +78,30 @@ describe('MealPrepCreateComponent category', () => {
         instructions: ['Stir', 'Mix'],
       }),
     );
+  });
+
+  it('reorders ingredients and instruction steps using their drag handles', () => {
+    const component = fixture.componentInstance;
+    const group = { title: 'Seasoning', items: ['Salt', 'Pepper'] };
+    const section = {
+      title: 'Preparation',
+      steps: [
+        { title: 'First', description: 'First step' },
+        { title: 'Second', description: 'Second step' },
+      ],
+    };
+    component.ingredientGroups.set([group]);
+    component.instructionSections.set([section]);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelectorAll('.drag-handle')).toHaveLength(4);
+    component.reorderIngredients(group, 0, 1);
+    component.reorderInstructionSteps(section, 1, 0);
+
+    expect(component.ingredientGroups()[0].items).toEqual(['Pepper', 'Salt']);
+    expect(component.instructionSections()[0].steps.map((step) => step.title)).toEqual([
+      'Second',
+      'First',
+    ]);
   });
 });

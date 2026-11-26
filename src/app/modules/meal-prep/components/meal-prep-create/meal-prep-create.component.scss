@@ -173,6 +173,65 @@
   }
 }
 
+.drag-handle {
+  display: grid;
+  flex: 0 0 30px;
+  place-items: center;
+  width: 30px;
+  min-height: 34px;
+  padding: 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: #475569;
+  background: transparent;
+  box-shadow: none;
+  cursor: grab;
+  touch-action: none;
+
+  &:hover {
+    transform: none;
+    background: #dbeafe;
+    box-shadow: none;
+  }
+
+  &:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 2px;
+  }
+
+  &:active {
+    cursor: grabbing;
+  }
+}
+
+.drag-grip {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 16px;
+
+  span {
+    height: 2px;
+    border-radius: 2px;
+    background: currentColor;
+  }
+}
+
+.cdk-drag-preview {
+  box-sizing: border-box;
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25);
+}
+
+.cdk-drag-placeholder {
+  opacity: 0.35;
+}
+
+.cdk-drag-animating,
+.list.cdk-drop-list-dragging .element:not(.cdk-drag-placeholder) {
+  transition: transform 200ms ease;
+}
+
 .step-inputs {
   display: grid;
   grid-template-columns: minmax(180px, 0.8fr) minmax(260px, 1.4fr);
@@ -341,7 +400,8 @@ button {
 }
 
 select,
-input {
+input,
+textarea {
   appearance: none;
   border: 1px solid #dbe3ec;
   outline: none;
@@ -416,6 +476,16 @@ input {
   .element {
     flex-direction: column;
     align-items: flex-start;
+  }
+
+  .element.cdk-drag {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .element.cdk-drag .step-inputs {
+    width: auto;
+    min-width: 0;
   }
 
   .step-inputs {

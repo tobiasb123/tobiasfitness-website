@@ -115,11 +115,13 @@ describe('RecipeEditerComponent category', () => {
       { title: ' Cold ', description: ' Fridge ' },
       { title: ' ', description: '' },
     ]);
+    component.noteControl.setValue(' Recipe note ');
 
     await component.saveRecipeChanges();
     expect(storage.updateRecipe).toHaveBeenCalledWith(
       expect.objectContaining({
         recipe: expect.objectContaining({
+          note: 'Recipe note',
           ingredientGroups: [
             { title: 'Empty group', items: [] },
             { title: '', items: ['Rice'] },
@@ -137,5 +139,33 @@ describe('RecipeEditerComponent category', () => {
         }),
       }),
     );
+  });
+
+  it('reorders ingredients and instruction steps using their drag handles', () => {
+    const fixture = TestBed.createComponent(RecipeEditerComponent);
+    fixture.componentRef.setInput('selectedRecipe', document);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    const group = { title: 'Seasoning', items: ['Salt', 'Pepper'] };
+    const section = {
+      title: 'Preparation',
+      steps: [
+        { title: 'First', description: 'First step' },
+        { title: 'Second', description: 'Second step' },
+      ],
+    };
+    component.ingredientGroups.set([group]);
+    component.instructionSections.set([section]);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelectorAll('.drag-handle')).toHaveLength(4);
+    component.reorderIngredients(group, 0, 1);
+    component.reorderInstructionSteps(section, 1, 0);
+
+    expect(component.ingredientGroups()[0].items).toEqual(['Pepper', 'Salt']);
+    expect(component.instructionSections()[0].steps.map((step) => step.title)).toEqual([
+      'Second',
+      'First',
+    ]);
   });
 });

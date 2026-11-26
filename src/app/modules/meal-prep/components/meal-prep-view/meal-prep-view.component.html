@@ -37,6 +37,52 @@
     <img [src]="recipeData.fileUrl" [alt]="recipeData.recipe?.title || 'Opskrift billede'" />
 
     <div class="detail-grid">
+      @if (recipeData.recipe?.note) {
+        <div class="info-card span-full">
+          <h3>Note til opskriften</h3>
+          <p class="recipe-note">{{ recipeData.recipe.note }}</p>
+        </div>
+      }
+
+      @if (userProfile()?.uid) {
+        <div class="info-card span-full">
+          <h3>Mine noter</h3>
+          @if (personalNoteLoading()) {
+            <p role="status">Henter din note…</p>
+          } @else {
+            <label for="personal-recipe-note">Privat note til denne opskrift</label>
+            <textarea
+              id="personal-recipe-note"
+              rows="4"
+              maxlength="5000"
+              [value]="personalNote()"
+              (input)="updatePersonalNoteFromEvent($event)"
+            ></textarea>
+            <div class="personal-note-actions">
+              <button
+                class="meal-button save-note-button"
+                type="button"
+                [disabled]="personalNoteSaving()"
+                (click)="savePersonalNote()"
+              >
+                {{ personalNoteSaving() ? 'Gemmer…' : 'Gem min note' }}
+              </button>
+              @if (personalNoteSaved()) {
+                <span role="status">Noten er gemt.</span>
+              }
+            </div>
+          }
+          @if (personalNoteError()) {
+            <div class="personal-note-error" role="alert">
+              <span>{{ personalNoteError() }}</span>
+              @if (!personalNoteLoading()) {
+                <button type="button" (click)="retryPersonalNoteLoad()">Prøv igen</button>
+              }
+            </div>
+          }
+        </div>
+      }
+
       @if (ingredientGroups().length > 0) {
         <div class="info-card span-full">
           <h3>Ingredienser</h3>

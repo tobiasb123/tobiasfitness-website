@@ -38,6 +38,21 @@ export class StorageFunctions {
     return this.firbaseService.httpGet<DocumentFile[]>('storage-getRecipes');
   }
 
+  public async getMyRecipeNote(recipeId: string): Promise<string> {
+    const result = await this.firbaseService.httpPost<
+      { recipeId: string },
+      { note: string }
+    >('storage-getMyRecipeNote', { recipeId });
+    return result.note;
+  }
+
+  public async saveMyRecipeNote(recipeId: string, note: string): Promise<void> {
+    await this.firbaseService.httpPost<
+      { recipeId: string; note: string },
+      { saved: boolean }
+    >('storage-saveMyRecipeNote', { recipeId, note });
+  }
+
   public saveRecipe(
     file: File,
     recipe: Recipe,

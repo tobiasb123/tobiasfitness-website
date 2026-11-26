@@ -1,3 +1,9 @@
+import {
+  CdkDrag,
+  CdkDragDrop,
+  CdkDragHandle,
+  CdkDropList,
+} from '@angular/cdk/drag-drop';
 import { Component, effect, ElementRef, input, output, signal, viewChild } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { UserProfile } from '@models/auth/interfaces';
@@ -16,6 +22,7 @@ import {
   flattenIngredients,
   flattenInstructions,
   normalizeStorageNotes,
+  reorderItems,
 } from '../../utils/recipe-form.util';
 
 export interface MealPrepCreatePayload {
@@ -26,7 +33,13 @@ export interface MealPrepCreatePayload {
 
 @Component({
   selector: 'app-meal-prep-create',
-  imports: [ReactiveFormsModule, RecipeReceiverPickerComponent],
+  imports: [
+    CdkDrag,
+    CdkDragHandle,
+    CdkDropList,
+    ReactiveFormsModule,
+    RecipeReceiverPickerComponent,
+  ],
   templateUrl: './meal-prep-create.component.html',
   styleUrl: './meal-prep-create.component.scss',
 })
@@ -51,6 +64,7 @@ export class MealPrepCreateComponent {
     nonNullable: true,
     validators: [Validators.required],
   });
+  readonly noteControl = new FormControl<string>('', { nonNullable: true });
   readonly categoryControl = new FormControl<RecipeCategory | ''>('', {
     nonNullable: true,
     validators: [Validators.required],
@@ -67,6 +81,7 @@ export class MealPrepCreateComponent {
   readonly formGroup = new FormGroup({
     receiver: this.receiverControl,
     title: this.titleControl,
+    note: this.noteControl,
     category: this.categoryControl,
     servings: this.servingsControl,
     prepTimeMinutes: this.prepTimeMinutesControl,
@@ -169,6 +184,29 @@ export class MealPrepCreateComponent {
         };
       }),
     );
+  }
+
+  reorderIngredients(group: RecipeIngredientGroup, fromIndex: number, toIndex: number): void {
+    const groupIndex = this.ingredientGroups().indexOf(group);
+
+    if (groupIndex < 0) {
+      return;
+    }
+
+    this.ingredientGroups.update((groups) =>
+      groups.map((currentGroup, index) =>
+        index === groupIndex
+          ? {
+              ...currentGroup,
+              items: reorderItems(currentGroup.items, fromIndex, toIndex),
+            }
+          : currentGroup,
+      ),
+    );
+  }
+
+  onIngredientDrop(group: RecipeIngredientGroup, event: CdkDragDrop<string[]>): void {
+    this.reorderIngredients(group, event.previousIndex, event.currentIndex);
   }
 
   removeIngredientGroupByRef(group: RecipeIngredientGroup): void {
@@ -304,6 +342,33 @@ export class MealPrepCreateComponent {
     );
   }
 
+  reorderInstructionSteps(
+    section: RecipeInstructionSection,
+    fromIndex: number,
+    toIndex: number,
+  ): void {
+    const sectionIndex = this.instructionSections().indexOf(section);
+
+    if (sectionIndex < 0) {
+      return;
+    }
+
+    this.instructionSections.update((sections) =>
+      sections.map((currentSection, index) =>
+        index === sectionIndex
+          ? {
+              ...currentSection,
+              steps: reorderItems(currentSection.steps, fromIndex, toIndex),
+            }
+          : currentSection,
+      ),
+    );
+  }
+
+  onInstructionDrop(section: RecipeInstructionSection, event: CdkDragDrop<RecipeInstructionStep[]>): void {
+    this.reorderInstructionSteps(section, event.previousIndex, event.currentIndex);
+  }
+
   removeInstructionSectionByRef(section: RecipeInstructionSection): void {
     const sectionIndex = this.instructionSections().indexOf(section);
 
@@ -404,6 +469,7 @@ export class MealPrepCreateComponent {
       receiverUids: this.receiverControl.value,
       recipe: {
         title: this.titleControl.value.trim(),
+        note: this.noteControl.value.trim() || undefined,
         category: this.categoryControl.value || undefined,
         servings: this.servingsControl.value,
         prepTimeMinutes: this.prepTimeMinutesControl.value,
@@ -425,6 +491,7 @@ export class MealPrepCreateComponent {
     this.formGroup.reset({
       receiver: ['all'],
       title: '',
+      note: '',
       category: '',
       servings: null,
       prepTimeMinutes: null,

@@ -1,8 +1,30 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { AuthFunctionsService } from '@modules/auth';
 import { DocumentFile } from '@models/storage';
+import { StorageFunctions } from '../../services/storage-functions.service';
+import { vi } from 'vitest';
 import { MealPrepViewComponent } from './meal-prep-view.component';
 
 describe('MealPrepViewComponent', () => {
+  const authFunctions = { currentUserProfile: signal({ uid: 'customer-1' }) };
+  const storageFunctions = {
+    getMyRecipeNote: vi.fn().mockResolvedValue('My private note'),
+    saveMyRecipeNote: vi.fn().mockResolvedValue(undefined),
+  };
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    storageFunctions.getMyRecipeNote.mockResolvedValue('My private note');
+    await TestBed.configureTestingModule({
+      imports: [MealPrepViewComponent],
+      providers: [
+        { provide: AuthFunctionsService, useValue: authFunctions },
+        { provide: StorageFunctions, useValue: storageFunctions },
+      ],
+    }).compileComponents();
+  });
+
   it('renders legacy and structured recipe data when the input changes', () => {
     const fixture = TestBed.createComponent(MealPrepViewComponent);
     const document: DocumentFile = {
@@ -75,5 +97,47 @@ describe('MealPrepViewComponent', () => {
     expect(steps[1].textContent).toContain('Cook');
     expect(steps[2].querySelector('strong')?.textContent).toBe('Finish:');
     expect(steps[2].querySelector('.instruction-step-description')).toBeNull();
+  });
+
+  it('loads and saves the signed-in customer note independently from the shared recipe', async () => {
+    const fixture = TestBed.createComponent(MealPrepViewComponent);
+    const document: DocumentFile = {
+      id: 'recipe-1',
+      uid: 'all',
+      filePath: '',
+      fileType: 'recipe',
+      fileName: '',
+      folderPath: '',
+      fileUrl: '',
+      timeCreated: '',
+      recipe: {
+        title: 'Meal',
+        note: 'Coach note',
+        ingredients: [],
+        instructions: [],
+        macros: [],
+      },
+    };
+
+    fixture.componentRef.setInput('visible', true);
+    fixture.componentRef.setInput('recipe', document);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+    expect(storageFunctions.getMyRecipeNote).toHaveBeenCalledWith('recipe-1');
+    expect(component.personalNote()).toBe('My private note');
+    expect(fixture.nativeElement.textContent).toContain('Coach note');
+    expect(fixture.nativeElement.querySelector('#personal-recipe-note')).not.toBeNull();
+
+    component.updatePersonalNote('New private note');
+    await component.savePersonalNote();
+    expect(storageFunctions.saveMyRecipeNote).toHaveBeenCalledWith(
+      'recipe-1',
+      'New private note',
+    );
+    expect(component.personalNoteSaved()).toBe(true);
+    expect(document.recipe?.note).toBe('Coach note');
   });
 });

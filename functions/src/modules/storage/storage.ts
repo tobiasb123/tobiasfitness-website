@@ -376,6 +376,49 @@ export const getRecipes = createAuthEndpoint(async (req, res) => {
   res.json(recipes);
 });
 
+export const getMyRecipeNote = createAuthEndpoint(async (req, res, user) => {
+  const recipeId = getRecipeNoteId(req.body);
+  const recipeDoc = await recipeCollection.doc(recipeId).get();
+
+  if (!recipeDoc.exists || !userCanAccessRecipe(recipeDoc.data() as DocumentFile, user.uid)) {
+    throw new HttpsError('permission-denied', 'Du har ikke adgang til denne opskrift');
+  }
+
+  const noteDoc = await firestore
+    .collection('users')
+    .doc(user.uid)
+    .collection('recipe-notes')
+    .doc(recipeId)
+    .get();
+
+  res.json({ note: noteDoc.exists ? String(noteDoc.data()?.note ?? '') : '' });
+});
+
+export const saveMyRecipeNote = createAuthEndpoint(async (req, res, user) => {
+  const input = req.body as { recipeId?: unknown; note?: unknown };
+  const recipeId = getRecipeNoteId(input);
+  const recipeDoc = await recipeCollection.doc(recipeId).get();
+
+  if (!recipeDoc.exists || !userCanAccessRecipe(recipeDoc.data() as DocumentFile, user.uid)) {
+    throw new HttpsError('permission-denied', 'Du har ikke adgang til denne opskrift');
+  }
+
+  if (typeof input.note !== 'string' || input.note.length > 5000) {
+    throw new HttpsError('invalid-argument', 'Noten må højst være 5000 tegn');
+  }
+
+  const note = input.note.trim();
+  const noteRef = firestore.collection('users').doc(user.uid).collection('recipe-notes').doc(recipeId);
+
+  if (note) {
+    await noteRef.set({ note, updatedAt: Timestamp.now() });
+  } else {
+    await noteRef.delete();
+  }
+
+  res.json({ saved: true });
+});
+
 export const editRecipe = createAdminEndpoint(async (req, res) => {
   const data = req.body as DocumentFile;
   const recipeDoc = await recipeCollection.doc(data.id).get();
@@ -682,6 +725,12 @@ const normalizeRecipe = (recipe: DocumentFile['recipe']): DocumentFile['recipe']
   }
 
   const title = String(recipe.title ?? '').trim();
+  const note = typeof recipe.note === 'string' ? recipe.note.trim() : '';
+
+  if (note.length > 5000) {
+    throw new HttpsError('invalid-argument', 'Noten må højst være 5000 tegn');
+  }
+
   const ingredientGroups = normalizeIngredientGroups(recipe.ingredientGroups);
   const instructionSections = normalizeInstructionSections(recipe.instructionSections);
   const storageNotes = normalizeStorageNotes(recipe.storageNotes);
@@ -706,6 +755,7 @@ const normalizeRecipe = (recipe: DocumentFile['recipe']): DocumentFile['recipe']
 
   return {
     title,
+    ...(note ? { note } : {}),
     ...(recipe.category ? { category: recipe.category } : {}),
     ingredients,
     instructions,
@@ -720,6 +770,23 @@ const normalizeRecipe = (recipe: DocumentFile['recipe']): DocumentFile['recipe']
     nutritionPerServing,
   };
 };
+
+function getRecipeNoteId(body: unknown): string {
+  const recipeId =
+    typeof body === 'object' && body !== null && 'recipeId' in body
+      ? (body as { recipeId?: unknown }).recipeId
+      : undefined;
+
+  if (typeof recipeId !== 'string' || !recipeId.trim() || recipeId.includes('/')) {
+    throw new HttpsError('invalid-argument', 'Opskriftens id er ugyldigt');
+  }
+
+  return recipeId.trim();
+}
+
+function userCanAccessRecipe(recipe: DocumentFile, uid: string): boolean {
+  return recipe.uid === 'all' || recipe.uid === uid || recipe.recipeUids?.includes(uid) === true;
+}
 
 const normalizeIngredientGroups = (
   groups: DocumentFile['recipe'] extends { ingredientGroups?: infer T } ? T : never,

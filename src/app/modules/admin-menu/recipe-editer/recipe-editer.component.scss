@@ -188,6 +188,63 @@
   }
 }
 
+.drag-handle {
+  display: grid;
+  flex: 0 0 30px;
+  place-items: center;
+  width: 30px;
+  height: 34px;
+  padding: 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: #475569;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+
+  &:hover {
+    transform: none;
+    background: #dbeafe;
+  }
+
+  &:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 2px;
+  }
+
+  &:active {
+    cursor: grabbing;
+  }
+}
+
+.drag-grip {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 16px;
+
+  span {
+    height: 2px;
+    border-radius: 2px;
+    background: currentColor;
+  }
+}
+
+.cdk-drag-preview {
+  box-sizing: border-box;
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25);
+}
+
+.cdk-drag-placeholder {
+  opacity: 0.35;
+}
+
+.cdk-drag-animating,
+.list.cdk-drop-list-dragging .element:not(.cdk-drag-placeholder) {
+  transition: transform 200ms ease;
+}
+
 .step-inputs {
   display: grid;
   grid-template-columns: minmax(180px, 0.8fr) minmax(260px, 1.4fr);
@@ -251,6 +308,7 @@
 }
 
 input,
+textarea,
 select {
   appearance: none;
   outline: none;
@@ -332,6 +390,14 @@ button {
   .step-inputs,
   .nutrition-step-inputs {
     grid-template-columns: 1fr;
+  }
+
+  .element.cdk-drag {
+    align-items: center;
+  }
+
+  .element.cdk-drag .step-inputs {
+    min-width: 0;
   }
 
   .action-bar {

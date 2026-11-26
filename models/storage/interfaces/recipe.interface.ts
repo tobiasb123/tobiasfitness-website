@@ -26,6 +26,7 @@ export interface RecipeStorageNote {
 
 export interface Recipe {
   title: string;
+  note?: string;
   category?: RecipeCategory;
   ingredients: string[];
   instructions: string[];

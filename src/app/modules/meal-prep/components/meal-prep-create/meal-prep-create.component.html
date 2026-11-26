@@ -20,6 +20,16 @@
       </div>
 
       <div class="field-group">
+        <label for="create-recipe-note">Note til opskriften</label>
+        <textarea
+          id="create-recipe-note"
+          rows="4"
+          maxlength="5000"
+          formControlName="note"
+        ></textarea>
+      </div>
+
+      <div class="field-group">
         <label for="create-category">Kategori</label>
         <select
           id="create-category"
@@ -107,9 +117,24 @@
               </button>
             </div>
 
-            <div class="list">
+            <div
+              class="list"
+              cdkDropList
+              [cdkDropListData]="group.items"
+              (cdkDropListDropped)="onIngredientDrop(group, $event)"
+            >
               @for (ingredient of group.items; track $index; let itemIndex = $index) {
-                <div class="element">
+                <div class="element" cdkDrag cdkDragLockAxis="y">
+                  <button
+                    type="button"
+                    class="drag-handle"
+                    cdkDragHandle
+                    [attr.aria-label]="'Træk for at flytte ingrediens ' + (itemIndex + 1)"
+                  >
+                    <span class="drag-grip" aria-hidden="true">
+                      <span></span><span></span><span></span>
+                    </span>
+                  </button>
                   <span class="row-index">{{ itemIndex + 1 }}.</span>
                   <input
                     #ingredientInput
@@ -170,9 +195,24 @@
               </button>
             </div>
 
-            <div class="list">
+            <div
+              class="list"
+              cdkDropList
+              [cdkDropListData]="section.steps"
+              (cdkDropListDropped)="onInstructionDrop(section, $event)"
+            >
               @for (instruction of section.steps; track $index; let stepIndex = $index) {
-                <div class="element">
+                <div class="element" cdkDrag cdkDragLockAxis="y">
+                  <button
+                    type="button"
+                    class="drag-handle"
+                    cdkDragHandle
+                    [attr.aria-label]="'Træk for at flytte trin ' + (stepIndex + 1)"
+                  >
+                    <span class="drag-grip" aria-hidden="true">
+                      <span></span><span></span><span></span>
+                    </span>
+                  </button>
                   <span class="row-index">{{ stepIndex + 1 }}.</span>
                   <div class="step-inputs">
                     <input
