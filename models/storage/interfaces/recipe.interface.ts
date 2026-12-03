@@ -28,6 +28,8 @@ export interface Recipe {
   title: string;
   note?: string;
   category?: RecipeCategory;
+  /** Category per receiver uid (or 'all'); falls back to `category` when a receiver has no entry. */
+  receiverCategories?: Record<string, RecipeCategory>;
   ingredients: string[];
   instructions: string[];
   macros: string[];

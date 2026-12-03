@@ -373,6 +373,17 @@ section {
   background-position: center top;
   background-repeat: no-repeat;
   background-size: cover;
+  flex-shrink: 0;
+}
+
+.section-3 .review-smiley svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.section-3 .review-smiley {
+  background-color: transparent;
 }
 
 .section-3 .quote-mark {
@@ -416,6 +427,18 @@ section {
   padding: 0;
   margin: 0;
   animation: none;
+}
+
+.section-3 .carousel > li .review-card .text.image-free {
+  display: block;
+  max-height: 150px;
+  opacity: 1;
+  transform: none;
+  overflow-y: auto;
+}
+
+.section-3 .carousel > li .review-card .text.image-free.active {
+  max-height: 260px;
 }
 
 .section-3 .read-more {

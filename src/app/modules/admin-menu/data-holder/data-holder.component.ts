@@ -22,6 +22,7 @@ import { AdminFacade } from '../store/admin.facade';
 import { AdminBookingsListComponent } from './admin-bookings-list/admin-bookings-list.component';
 import { AdminProfilesListComponent } from './admin-profiles-list/admin-profiles-list.component';
 import { AdminRecipesListComponent } from './admin-recipes-list/admin-recipes-list.component';
+import { AdminReviewsComponent } from './admin-reviews/admin-reviews.component';
 import { AdminSidebarComponent, AdminView } from './admin-sidebar/admin-sidebar.component';
 import { AdminStatsComponent } from './admin-stats/admin-stats.component';
 import { BookingAvailabilityComponent } from './booking-availability/booking-availability.component';
@@ -39,6 +40,7 @@ type BookingTab = 'appointments' | 'availability';
     AdminProfilesListComponent,
     AdminBookingsListComponent,
     AdminRecipesListComponent,
+    AdminReviewsComponent,
     BookingAvailabilityComponent,
   ],
   templateUrl: './data-holder.component.html',

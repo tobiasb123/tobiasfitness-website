@@ -23,14 +23,33 @@
     @for (review of reviews(); track review.id) {
       <li>
         <div class="review-card" (click)="handleCardClick(review.id)">
-          <div
-            class="review-image"
-            [style.backgroundImage]="'url(' + review.image + ')'"
-            role="img"
-            [attr.aria-label]="'Billede af ' + review.name"
-          ></div>
+          @if (review.image) {
+            <div
+              class="review-image"
+              [style.backgroundImage]="'url(' + review.image + ')'"
+              role="img"
+              [attr.aria-label]="'Billede af ' + review.name"
+            ></div>
+          } @else {
+            @let mood = reviewMood(review.stars);
+            <div class="review-image review-smiley">
+              <svg
+                viewBox="0 0 400 250"
+                preserveAspectRatio="xMidYMid slice"
+                role="img"
+                [attr.aria-label]="(mood === 'sad' ? 'Trist' : mood === 'neutral' ? 'Neutral' : 'Glad') + ' smiley, ' + review.stars + ' ud af 5 stjerner'"
+                [attr.data-mood]="mood"
+              >
+                <path
+                  [attr.d]="smileyPath(mood)"
+                  [attr.fill]="mood === 'sad' ? '#ef4444' : mood === 'neutral' ? '#f5c84c' : '#22c55e'"
+                  fill-rule="evenodd"
+                />
+              </svg>
+            </div>
+          }
           <div class="review-content">
-            <p class="text" [class.active]="isReviewExpanded(review.id)">
+            <p class="text" [class.active]="isReviewExpanded(review.id)" [class.image-free]="!review.image">
               {{ review.review }}
             </p>
             <button

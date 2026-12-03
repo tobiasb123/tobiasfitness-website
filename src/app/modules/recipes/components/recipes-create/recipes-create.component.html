@@ -11,7 +11,11 @@
       <h3>Opskrift info</h3>
 
       <div class="field-group">
-        <app-recipe-receiver-picker [control]="receiverControl" [users]="receiverOptions()" />
+        <app-recipe-receiver-categories
+          [(assignments)]="assignments"
+          [users]="receiverOptions()"
+          [showError]="showReceiverError()"
+        />
       </div>
 
       <div class="field-group">
@@ -27,25 +31,6 @@
           maxlength="5000"
           formControlName="note"
         ></textarea>
-      </div>
-
-      <div class="field-group">
-        <label for="create-category">Kategori</label>
-        <select
-          id="create-category"
-          formControlName="category"
-          required
-          [attr.aria-invalid]="categoryControl.invalid && categoryControl.touched"
-          [attr.aria-describedby]="categoryControl.invalid && categoryControl.touched ? 'category-error' : null"
-        >
-          <option value="">Vælg kategori</option>
-          @for (category of categories; track category.value) {
-            <option [value]="category.value">{{ category.label }}</option>
-          }
-        </select>
-        @if (categoryControl.invalid && categoryControl.touched) {
-          <span id="category-error" class="field-error">Vælg en kategori.</span>
-        }
       </div>
 
       <div class="metadata-grid">

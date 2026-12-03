@@ -26,8 +26,16 @@
   >
     Opskrifter
   </button>
+  <button
+    class="view-option"
+    [class.active]="activeView() === 'Anmeldelser'"
+    (click)="selectView('Anmeldelser')"
+  >
+    Anmeldelser
+  </button>
 </div>
 
+@if (activeView() !== 'Anmeldelser') {
 <div class="search-box">
   <label for="admin-search">Søg bruger</label>
   <input
@@ -62,3 +70,4 @@
 </div>
 
 <button class="primary-button" (click)="openEditer()">Åbn redigering</button>
+}

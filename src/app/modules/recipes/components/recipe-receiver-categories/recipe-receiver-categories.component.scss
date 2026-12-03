@@ -1,0 +1,277 @@
+:host {
+  display: block;
+  color: #0f172a;
+}
+
+h4 {
+  margin: 0 0 8px;
+}
+
+button {
+  appearance: none;
+  border: none;
+  font: inherit;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+
+button:focus-visible,
+input:focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+.receivers {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.summary-list,
+.options {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.summary-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.summary-item,
+.selected-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid #cfe8ff;
+}
+
+.summary-item {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+
+  &.expanded {
+    border-color: #2563eb;
+  }
+}
+
+.summary-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.summary-toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.selected-card {
+  background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);
+  border: 2px solid #2563eb;
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.18);
+}
+
+.summary-text,
+.selected-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.summary-category {
+  font-size: 0.85rem;
+  color: #334155;
+}
+
+.selected-eyebrow {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #1d4ed8;
+}
+
+.avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #dbeafe;
+  color: #1e3a8a;
+  font-size: 0.8rem;
+  font-weight: 700;
+
+  &.large {
+    width: 44px;
+    height: 44px;
+    background: #2563eb;
+    color: #ffffff;
+    font-size: 1rem;
+  }
+}
+
+.link-button {
+  background: transparent;
+  color: #b91c1c;
+  font-weight: 700;
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+
+.selected-card .link-button {
+  color: #1d4ed8;
+}
+
+.draft {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 16px;
+  background: #f8fbff;
+  border: 1px dashed #93c5fd;
+}
+
+.dropdown {
+  position: relative;
+}
+
+.dropdown-toggle {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid #93c5fd;
+  color: #0f172a;
+}
+
+.dropdown-panel {
+  margin-top: 6px;
+  padding: 8px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid #cfe8ff;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+}
+
+.dropdown-search {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 40px;
+  margin-bottom: 6px;
+  padding: 8px 12px;
+  border: 1px solid #dbe3ec;
+  border-radius: 10px;
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.options {
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: transparent;
+  color: #0f172a;
+  text-align: left;
+
+  &:hover {
+    background: #eff6ff;
+  }
+}
+
+.no-results {
+  padding: 8px 10px;
+  color: #475569;
+}
+
+.category-group {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+}
+
+.category-button {
+  min-width: 0;
+  padding: 10px 6px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid #93c5fd;
+  color: #1e3a8a;
+  font-size: 0.9rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+
+  &[aria-pressed='true'] {
+    background: #2563eb;
+    border-color: #1d4ed8;
+    color: #ffffff;
+  }
+}
+
+.draft-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.primary,
+.secondary,
+.add-button {
+  padding: 10px 18px;
+  border-radius: 999px;
+  font-weight: 700;
+}
+
+.primary,
+.add-button {
+  background: #1d4ed8;
+  color: #ffffff;
+}
+
+.add-button {
+  align-self: flex-start;
+}
+
+.primary:disabled {
+  background: #64748b;
+  cursor: default;
+}
+
+.secondary {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.field-error {
+  color: #b91c1c;
+  font-size: 0.9rem;
+}
+

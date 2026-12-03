@@ -19,8 +19,6 @@ import { UserProfile } from '@models/auth/interfaces';
 import {
   DocumentFile,
   Recipe,
-  RecipeCategory,
-  RECIPE_CATEGORIES,
   RecipeIngredientGroup,
   RecipeInstructionSection,
   RecipeInstructionStep,
@@ -30,7 +28,7 @@ import {
 import { RecipesFacade } from '@modules/recipes';
 import { uploadPercentage } from '../../core/helpers/upload-progress';
 import { ToastService } from '../../core/services/toast/toast.service';
-import { RecipeReceiverPickerComponent } from '../../recipes/components/recipe-receiver-picker/recipe-receiver-picker.component';
+import { RecipeReceiverCategoriesComponent } from '../../recipes/components/recipe-receiver-categories/recipe-receiver-categories.component';
 import { StorageFunctions } from '../../recipes/services/storage-functions.service';
 import {
   flattenIngredients,
@@ -40,6 +38,9 @@ import {
 } from '../../recipes/utils/recipe-form.util';
 import {
   getRecipeReceiverUids,
+  RecipeReceiverAssignment,
+  toReceiverAssignments,
+  toReceiverCategories,
   toRecipeReceiverFields,
 } from '../../recipes/utils/recipe-receivers.util';
 
@@ -50,14 +51,13 @@ import {
     CdkDragHandle,
     CdkDropList,
     ReactiveFormsModule,
-    RecipeReceiverPickerComponent,
+    RecipeReceiverCategoriesComponent,
   ],
   templateUrl: './recipe-editer.component.html',
   styleUrl: './recipe-editer.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class RecipeEditerComponent implements OnDestroy {
-  readonly categories = RECIPE_CATEGORIES;
   selectedRecipe = input<DocumentFile | undefined>(undefined);
   users = input<UserProfile[]>([]);
 
@@ -70,26 +70,20 @@ export class RecipeEditerComponent implements OnDestroy {
 
   private recipeImagePreviewObjectUrl: string | null = null;
 
-  readonly receiverControl = new FormControl<string[]>(['all'], {
-    nonNullable: true,
-    validators: [Validators.required],
-  });
+  readonly assignments = signal<RecipeReceiverAssignment[]>([]);
   readonly titleControl = new FormControl<string>('', {
     nonNullable: true,
     validators: [Validators.required],
   });
   readonly noteControl = new FormControl<string>('', { nonNullable: true });
-  readonly categoryControl = new FormControl<RecipeCategory | ''>('', { nonNullable: true });
   readonly servingsControl = new FormControl<number | null>(null);
   readonly prepTimeMinutesControl = new FormControl<number | null>(null);
   readonly cookTimeMinutesControl = new FormControl<number | null>(null);
   readonly totalTimeMinutesControl = new FormControl<number | null>(null);
 
   readonly formGroup = new FormGroup({
-    receiver: this.receiverControl,
     title: this.titleControl,
     note: this.noteControl,
-    category: this.categoryControl,
     servings: this.servingsControl,
     prepTimeMinutes: this.prepTimeMinutesControl,
     cookTimeMinutes: this.cookTimeMinutesControl,
@@ -491,6 +485,17 @@ export class RecipeEditerComponent implements OnDestroy {
       return;
     }
 
+    const assignments = this.assignments();
+
+    if (assignments.length === 0) {
+      this.toast.open('Tilføj mindst én modtager', 'error');
+      return;
+    }
+
+    const receiverUids = assignments.map((assignment) => assignment.uid);
+    const receiverCategories = toReceiverCategories(assignments);
+    const primaryCategory = assignments[0].category;
+
     const normalizedIngredientGroups = this.getNormalizedIngredientGroups();
     const normalizedInstructionSections = this.getNormalizedInstructionSections();
     const normalizedStorageNotes = normalizeStorageNotes(this.storageNotes());
@@ -499,7 +504,8 @@ export class RecipeEditerComponent implements OnDestroy {
     const updatedRecipeData: Recipe = {
       title: this.titleControl.value.trim(),
       note: this.noteControl.value.trim() || undefined,
-      ...(this.categoryControl.value ? { category: this.categoryControl.value } : {}),
+      ...(primaryCategory ? { category: primaryCategory } : {}),
+      ...(receiverCategories ? { receiverCategories } : {}),
       ingredients: flattenIngredients(normalizedIngredientGroups),
       instructions: flattenInstructions(normalizedInstructionSections),
       macros: this.buildLegacyMacros(normalizedNutritionRows),
@@ -515,7 +521,7 @@ export class RecipeEditerComponent implements OnDestroy {
 
     const updatedDocument: DocumentFile = {
       ...recipe,
-      ...toRecipeReceiverFields(this.receiverControl.value),
+      ...toRecipeReceiverFields(receiverUids),
       recipe: updatedRecipeData,
     };
     if (!updatedDocument.recipeUids) {
@@ -529,7 +535,7 @@ export class RecipeEditerComponent implements OnDestroy {
       if (selectedImage) {
         const replacedDocument = await this.storageFunctions.updateRecipeAndFile(
           updatedRecipeData,
-          this.receiverControl.value,
+          receiverUids,
           recipe.id,
           selectedImage,
           (snapshot) => this.uploadProgress.set(uploadPercentage(snapshot)),
@@ -585,8 +591,7 @@ export class RecipeEditerComponent implements OnDestroy {
   private hydrateFromRecipe(document: DocumentFile | undefined): void {
     if (!document?.recipe) {
       this.formGroup.reset();
-      this.receiverControl.setValue(['all']);
-      this.categoryControl.setValue('');
+      this.assignments.set([]);
       this.noteControl.setValue('');
       this.ingredientGroups.set([]);
       this.instructionSections.set([]);
@@ -599,10 +604,9 @@ export class RecipeEditerComponent implements OnDestroy {
 
     const recipe = document.recipe;
 
-    this.receiverControl.setValue(getRecipeReceiverUids(document));
+    this.assignments.set(toReceiverAssignments(document));
     this.titleControl.setValue(recipe.title || '');
     this.noteControl.setValue(recipe.note || '');
-    this.categoryControl.setValue(recipe.category ?? '');
     this.servingsControl.setValue(recipe.servings ?? null);
     this.prepTimeMinutesControl.setValue(recipe.prepTimeMinutes ?? null);
     this.cookTimeMinutesControl.setValue(recipe.cookTimeMinutes ?? null);

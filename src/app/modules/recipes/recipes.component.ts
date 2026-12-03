@@ -33,7 +33,7 @@ import { RecipesHeaderComponent } from './components/recipes-header/recipes-head
 import { RecipesViewComponent } from './components/recipes-view/recipes-view.component';
 import { ResumableUpload, StorageFunctions } from './services/storage-functions.service';
 import { RecipesFacade } from './store/recipes.facade';
-import { isRecipeForUser } from './utils/recipe-receivers.util';
+import { getRecipeCategoryForUser, isRecipeForUser } from './utils/recipe-receivers.util';
 
 @Component({
   selector: 'app-recipes',
@@ -82,7 +82,10 @@ export class RecipesComponent implements OnInit, OnDestroy {
   readonly categories = RECIPE_CATEGORIES;
   selectedCategory = signal<RecipeCategory | 'uncategorized'>('breakfast');
   readonly uncategorizedCount = computed(
-    () => [...this.recipies(), ...this.yourRecipies()].filter((item) => !item.recipe?.category).length,
+    () =>
+      [...this.recipies(), ...this.yourRecipies()].filter(
+        (item) => !getRecipeCategoryForUser(item, this.userProfile()?.uid),
+      ).length,
   );
   readonly visibleSharedRecipes = computed(() => this.filterByCategory(this.recipies()));
   readonly visiblePersonalRecipes = computed(() => this.filterByCategory(this.yourRecipies()));
@@ -295,9 +298,11 @@ export class RecipesComponent implements OnInit, OnDestroy {
 
   private filterByCategory(recipes: DocumentFile[]): DocumentFile[] {
     const category = this.selectedCategory();
-    return recipes.filter((recipe) =>
-      category === 'uncategorized' ? !recipe.recipe?.category : recipe.recipe?.category === category,
-    );
+    const userUid = this.userProfile()?.uid;
+    return recipes.filter((recipe) => {
+      const recipeCategory = getRecipeCategoryForUser(recipe, userUid);
+      return category === 'uncategorized' ? !recipeCategory : recipeCategory === category;
+    });
   }
 
   private setRecipeCollections(recipes: DocumentFile[]): void {

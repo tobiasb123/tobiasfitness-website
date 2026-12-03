@@ -87,6 +87,9 @@
           (recipeSelected)="selectRecipe($event)"
         ></app-admin-recipes-list>
       }
+      @case ('Anmeldelser') {
+        <app-admin-reviews [profiles]="allUsers()"></app-admin-reviews>
+      }
     }
   </div>
 </div>

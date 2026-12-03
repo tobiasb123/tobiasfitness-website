@@ -77,9 +77,17 @@ Changing the email also changes the customer's login email. Upcoming bookings ar
 here and can be changed in the booking calendar. Deploy the `admin-updateUserProfile` function
 before using the updated editor.
 
+## Admin reviews
+
+The admin menu's **Anmeldelser** view lists reviews and allows administrators to delete them or
+create a review without an image by selecting an existing client profile. The client's name and
+age are copied from the profile when the review is created. New reviews appear on the home page.
+Deleting a review also deletes its uploaded image, if present.
+Deploy `storage-createReview` and `storage-deleteReview` together with the frontend.
+
 ## Recipe categories
 
-Administrators select Morgenmad, Frokost, Aftensmad, or Snack when creating or editing a recipe. Existing recipes without a category remain available under "Ikke kategoriseret" until an administrator assigns one. The recipe overview continues to show shared and personally assigned recipes separately.
+Administrators add recipients one at a time ("Tilføj modtager"), pick a user (or "Alle") from a dropdown, choose Morgenmad, Frokost, Aftensmad, or Snack for that recipient and confirm with "Næste". Each recipient can therefore have a different category (stored in `recipe.receiverCategories`; `recipe.category` mirrors the first recipient for backwards compatibility). Existing recipes without a category remain available under "Ikke kategoriseret" until an administrator assigns one. The recipe overview continues to show shared and personally assigned recipes separately.
 
 The recipe category is stored by the Firebase storage functions, so deploy the updated functions along with the frontend when releasing this change.
 

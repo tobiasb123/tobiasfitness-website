@@ -579,6 +579,63 @@ export const getReviews = createPublicEndpoint(async (req, res) => {
   res.json(reviews);
 });
 
+export const createReview = createAdminEndpoint(async (req, res) => {
+  const input = req.body as { uid?: unknown; rating?: unknown; text?: unknown } | null;
+  const uid = typeof input?.uid === 'string' ? input.uid.trim() : '';
+  const text = typeof input?.text === 'string' ? input.text.trim() : '';
+  const rating = input?.rating;
+
+  if (
+    !uid || uid.includes('/') || !text ||
+    typeof rating !== 'number' || !Number.isInteger(rating) || rating < 1 || rating > 5
+  ) {
+    throw new HttpsError('invalid-argument', 'Anmeldelsens oplysninger er ugyldige');
+  }
+
+  const profile = await getUser(uid);
+  const firstName = typeof profile.firstName === 'string' ? profile.firstName.trim() : '';
+  const lastName = typeof profile.lastName === 'string' ? profile.lastName.trim() : '';
+  const age = profile.age;
+  if (!firstName || !lastName || typeof age !== 'number' || !Number.isInteger(age) || age < 0 || age > 120) {
+    throw new HttpsError('invalid-argument', 'Klientens profil skal have et navn og en gyldig alder');
+  }
+
+  const reviewRef = reviewCollection.doc();
+  const review: DocumentFile = {
+    id: reviewRef.id,
+    uid,
+    filePath: '',
+    fileType: 'review',
+    fileName: '',
+    folderPath: '',
+    fileUrl: '',
+    timeCreated: moment().tz('Europe/Copenhagen').toString(),
+    review: { fullName: `${firstName} ${lastName}`, age, rating, text },
+  };
+  await reviewRef.set(review);
+  res.json(review);
+});
+
+export const deleteReview = createAdminEndpoint(async (req, res) => {
+  const id = typeof req.body?.id === 'string' ? req.body.id.trim() : '';
+
+  if (!id || id.includes('/')) {
+    throw new HttpsError('invalid-argument', 'Anmeldelsens id er ugyldigt');
+  }
+
+  const reviewDoc = await reviewCollection.doc(id).get();
+  if (!reviewDoc.exists) {
+    throw new HttpsError('not-found', 'Anmeldelsen blev ikke fundet');
+  }
+
+  const filePath = String((reviewDoc.data() as DocumentFile).filePath ?? '').trim();
+  if (filePath) {
+    await bucket.file(filePath).delete({ ignoreNotFound: true });
+  }
+  await reviewDoc.ref.delete();
+  res.json({ deleted: true, id });
+});
+
 export const getHeroImages = createPublicEndpoint(async (req, res) => {
   const snapshot = await heroImageCollection.get();
   const heroImages = snapshot.docs.map(
@@ -724,6 +781,7 @@ const normalizeRecipe = (recipe: DocumentFile['recipe']): DocumentFile['recipe']
     throw new HttpsError('invalid-argument', 'Opskriftens kategori er ugyldig');
   }
 
+  const receiverCategories = normalizeReceiverCategories(recipe.receiverCategories);
   const title = String(recipe.title ?? '').trim();
   const note = typeof recipe.note === 'string' ? recipe.note.trim() : '';
 
@@ -757,6 +815,7 @@ const normalizeRecipe = (recipe: DocumentFile['recipe']): DocumentFile['recipe']
     title,
     ...(note ? { note } : {}),
     ...(recipe.category ? { category: recipe.category } : {}),
+    ...(receiverCategories ? { receiverCategories } : {}),
     ingredients,
     instructions,
     macros,
@@ -770,6 +829,30 @@ const normalizeRecipe = (recipe: DocumentFile['recipe']): DocumentFile['recipe']
     nutritionPerServing,
   };
 };
+
+function normalizeReceiverCategories(
+  value: unknown,
+): NonNullable<DocumentFile['recipe']>['receiverCategories'] {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    throw new HttpsError('invalid-argument', 'Opskriftens kategorier er ugyldige');
+  }
+
+  const entries = Object.entries(value as Record<string, unknown>);
+
+  for (const [, category] of entries) {
+    if (!RECIPE_CATEGORIES.some((item) => item.value === category)) {
+      throw new HttpsError('invalid-argument', 'Opskriftens kategori er ugyldig');
+    }
+  }
+
+  return entries.length
+    ? (Object.fromEntries(entries) as NonNullable<DocumentFile['recipe']>['receiverCategories'])
+    : undefined;
+}
 
 function getRecipeNoteId(body: unknown): string {
   const recipeId =

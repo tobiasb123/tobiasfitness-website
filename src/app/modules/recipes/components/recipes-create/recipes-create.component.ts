@@ -7,11 +7,13 @@ import {
 import { Component, effect, ElementRef, input, output, signal, viewChild } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { UserProfile } from '@models/auth/interfaces';
-import { RecipeReceiverPickerComponent } from '../recipe-receiver-picker/recipe-receiver-picker.component';
+import { RecipeReceiverCategoriesComponent } from '../recipe-receiver-categories/recipe-receiver-categories.component';
+import {
+  RecipeReceiverAssignment,
+  toReceiverCategories,
+} from '../../utils/recipe-receivers.util';
 import {
   Recipe,
-  RecipeCategory,
-  RECIPE_CATEGORIES,
   RecipeIngredientGroup,
   RecipeInstructionSection,
   RecipeInstructionStep,
@@ -38,13 +40,12 @@ export interface RecipesCreatePayload {
     CdkDragHandle,
     CdkDropList,
     ReactiveFormsModule,
-    RecipeReceiverPickerComponent,
+    RecipeReceiverCategoriesComponent,
   ],
   templateUrl: './recipes-create.component.html',
   styleUrl: './recipes-create.component.scss',
 })
 export class RecipesCreateComponent {
-  readonly categories = RECIPE_CATEGORIES;
   receiverOptions = input<UserProfile[]>([]);
   isUploading = input(false);
   uploadProgress = input(0);
@@ -56,19 +57,13 @@ export class RecipesCreateComponent {
 
   readonly fileInputRef = viewChild<ElementRef<HTMLInputElement>>('fileInput');
 
-  readonly receiverControl = new FormControl<string[]>(['all'], {
-    nonNullable: true,
-    validators: [Validators.required],
-  });
+  readonly assignments = signal<RecipeReceiverAssignment[]>([]);
+  readonly showReceiverError = signal(false);
   readonly titleControl = new FormControl<string>('', {
     nonNullable: true,
     validators: [Validators.required],
   });
   readonly noteControl = new FormControl<string>('', { nonNullable: true });
-  readonly categoryControl = new FormControl<RecipeCategory | ''>('', {
-    nonNullable: true,
-    validators: [Validators.required],
-  });
   readonly servingsControl = new FormControl<number | null>(null);
   readonly prepTimeMinutesControl = new FormControl<number | null>(null);
   readonly cookTimeMinutesControl = new FormControl<number | null>(null);
@@ -79,10 +74,8 @@ export class RecipesCreateComponent {
   readonly fatControl = new FormControl<string>('', { nonNullable: true });
 
   readonly formGroup = new FormGroup({
-    receiver: this.receiverControl,
     title: this.titleControl,
     note: this.noteControl,
-    category: this.categoryControl,
     servings: this.servingsControl,
     prepTimeMinutes: this.prepTimeMinutesControl,
     cookTimeMinutes: this.cookTimeMinutesControl,
@@ -451,7 +444,11 @@ export class RecipesCreateComponent {
       return;
     }
 
-    if (this.formGroup.invalid) {
+    if (this.assignments().length === 0) {
+      this.showReceiverError.set(true);
+    }
+
+    if (this.formGroup.invalid || this.assignments().length === 0) {
       this.formGroup.markAllAsTouched();
       return;
     }
@@ -464,13 +461,15 @@ export class RecipesCreateComponent {
 
     const ingredientGroups = this.buildIngredientGroups();
     const instructionSections = this.buildInstructionSections();
+    const assignments = this.assignments();
 
     this.submitCreate.emit({
-      receiverUids: this.receiverControl.value,
+      receiverUids: assignments.map((assignment) => assignment.uid),
       recipe: {
         title: this.titleControl.value.trim(),
         note: this.noteControl.value.trim() || undefined,
-        category: this.categoryControl.value || undefined,
+        category: assignments[0].category || undefined,
+        receiverCategories: toReceiverCategories(assignments),
         servings: this.servingsControl.value,
         prepTimeMinutes: this.prepTimeMinutesControl.value,
         cookTimeMinutes: this.cookTimeMinutesControl.value,
@@ -489,10 +488,8 @@ export class RecipesCreateComponent {
 
   resetForm(): void {
     this.formGroup.reset({
-      receiver: ['all'],
       title: '',
       note: '',
-      category: '',
       servings: null,
       prepTimeMinutes: null,
       cookTimeMinutes: null,
@@ -506,6 +503,8 @@ export class RecipesCreateComponent {
     this.instructionSections.set([]);
     this.storageNotes.set([]);
     this.nutritionRows.set([]);
+    this.assignments.set([]);
+    this.showReceiverError.set(false);
     this.activeIngredientGroupIndex.set(0);
     this.activeInstructionSectionIndex.set(0);
 

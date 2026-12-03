@@ -14,5 +14,5 @@ export {
 	RecipeNutritionRow,
 	RecipeStorageNote,
 } from './interfaces/recipe.interface';
-export { Review } from './interfaces/review.interface';
+export { CreateAdminReviewInput, Review } from './interfaces/review.interface';
 export { FileType } from './types/file-type.type';

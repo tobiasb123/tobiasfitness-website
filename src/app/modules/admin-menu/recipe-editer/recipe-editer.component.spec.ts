@@ -42,15 +42,38 @@ describe('RecipeEditerComponent category', () => {
     fixture.componentRef.setInput('selectedRecipe', document);
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Næringsindhold pr. portion');
-    expect(fixture.componentInstance.categoryControl.value).toBe('');
-    const select: HTMLSelectElement = fixture.nativeElement.querySelector('#edit-category');
-    expect(Array.from(select.options).some((option) => option.value === 'snack' && option.text === 'Snack')).toBe(true);
-    fixture.componentInstance.categoryControl.setValue('snack');
+    expect(fixture.componentInstance.assignments()).toEqual([{ uid: 'all', category: '' }]);
+    fixture.componentInstance.assignments.set([{ uid: 'all', category: 'snack' }]);
     await fixture.componentInstance.saveRecipeChanges();
     expect(storage.updateRecipe).toHaveBeenCalledWith(
-      expect.objectContaining({ recipe: expect.objectContaining({ category: 'snack' }) }),
+      expect.objectContaining({
+        recipe: expect.objectContaining({
+          category: 'snack',
+          receiverCategories: { all: 'snack' },
+        }),
+      }),
     );
     expect(facade.upsertRecipe).toHaveBeenCalled();
+  });
+
+  it('saves a different category per receiver', async () => {
+    const fixture = TestBed.createComponent(RecipeEditerComponent);
+    fixture.componentRef.setInput('selectedRecipe', document);
+    fixture.detectChanges();
+    fixture.componentInstance.assignments.set([
+      { uid: 'user-1', category: 'lunch' },
+      { uid: 'user-2', category: 'dinner' },
+    ]);
+    await fixture.componentInstance.saveRecipeChanges();
+    expect(storage.updateRecipe).toHaveBeenCalledWith(
+      expect.objectContaining({
+        uid: 'user-1',
+        recipeUids: ['user-1', 'user-2'],
+        recipe: expect.objectContaining({
+          receiverCategories: { 'user-1': 'lunch', 'user-2': 'dinner' },
+        }),
+      }),
+    );
   });
 
   it('preserves the category when replacing the image', async () => {
@@ -60,7 +83,7 @@ describe('RecipeEditerComponent category', () => {
       recipe: { ...document.recipe!, category: 'breakfast' },
     });
     fixture.detectChanges();
-    expect(fixture.componentInstance.categoryControl.value).toBe('breakfast');
+    expect(fixture.componentInstance.assignments()).toEqual([{ uid: 'all', category: 'breakfast' }]);
     const image = new File(['image'], 'meal.png', { type: 'image/png' });
     fixture.componentInstance.selectedRecipeImageFile.set(image);
     storage.updateRecipeAndFile.mockReturnValue({
@@ -84,7 +107,7 @@ describe('RecipeEditerComponent category', () => {
     const fixture = TestBed.createComponent(RecipeEditerComponent);
     fixture.componentRef.setInput('selectedRecipe', document);
     fixture.detectChanges();
-    fixture.componentInstance.categoryControl.setValue('dinner');
+    fixture.componentInstance.assignments.set([{ uid: 'all', category: 'dinner' }]);
     fixture.componentInstance.selectedRecipeImageFile.set(new File(['image'], 'meal.png'));
     storage.updateRecipeAndFile.mockReturnValue({ promise: Promise.resolve(document) });
     await fixture.componentInstance.saveRecipeChanges();

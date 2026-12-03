@@ -1,0 +1,93 @@
+<section aria-labelledby="reviews-title">
+  <h2 #title id="reviews-title" tabindex="-1">Anmeldelser</h2>
+  <div class="tabs" role="tablist" aria-label="Administrer anmeldelser" (keydown)="onTabKeydown($event)">
+    <button #listTab id="reviews-list-tab" type="button" role="tab" aria-controls="reviews-list-panel"
+      [attr.aria-selected]="tab() === 'list'" [attr.tabindex]="tab() === 'list' ? 0 : -1"
+      [class.active]="tab() === 'list'" (click)="selectTab('list')">Alle anmeldelser</button>
+    <button id="reviews-create-tab" type="button" role="tab" aria-controls="reviews-create-panel"
+      [attr.aria-selected]="tab() === 'create'" [attr.tabindex]="tab() === 'create' ? 0 : -1"
+      [class.active]="tab() === 'create'" (click)="selectTab('create')">Opret anmeldelse</button>
+  </div>
+
+  @if (message()) { <p role="status">{{ message() }}</p> }
+  @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+
+  <div id="reviews-list-panel" role="tabpanel" aria-labelledby="reviews-list-tab" [hidden]="tab() !== 'list'">
+    @if (loading()) {
+      <p role="status">Henter anmeldelser...</p>
+    } @else if (loadError()) {
+      <p role="alert">Anmeldelserne kunne ikke hentes.</p>
+      <button type="button" (click)="loadReviews()">Prøv igen</button>
+    } @else if (!reviews().length) {
+      <p>Der er endnu ingen anmeldelser.</p>
+    } @else {
+      <ul class="reviews">
+        @for (item of reviews(); track item.id) {
+          <li>
+            @if (item.review; as review) {
+              <h3>{{ review.fullName }} · {{ review.age }} år</h3>
+              <p>Rating: {{ review.rating }} / 5</p>
+              <p class="review-text">{{ review.text }}</p>
+            } @else {
+              <p>Anmeldelsens oplysninger mangler.</p>
+            }
+            @if (item.fileUrl) {
+              <img class="review-image" [src]="item.fileUrl" [alt]="'Billede til anmeldelse fra ' + (item.review?.fullName || 'ukendt')" />
+            }
+            @if (confirmingId() === item.id) {
+              <p>Vil du slette denne anmeldelse permanent?</p>
+              <button type="button" class="danger" [disabled]="!!deletingId()" (click)="deleteReview(item.id)">
+                {{ deletingId() === item.id ? 'Sletter...' : 'Bekræft sletning' }}
+              </button>
+              <button type="button" [disabled]="!!deletingId()" (click)="confirmingId.set(null)">Annuller</button>
+            } @else {
+              <button type="button" class="danger" [disabled]="!!deletingId()"
+                [attr.aria-label]="'Slet anmeldelse fra ' + (item.review?.fullName || 'ukendt')"
+                (click)="confirmingId.set(item.id)">Slet</button>
+            }
+          </li>
+        }
+      </ul>
+    }
+  </div>
+
+  <div id="reviews-create-panel" role="tabpanel" aria-labelledby="reviews-create-tab" [hidden]="tab() !== 'create'">
+    <form [formGroup]="form" (ngSubmit)="create()" novalidate>
+      <p>Vælg en klientprofil for at oprette en anmeldelse uden billede.</p>
+      <label for="review-profile">Klientprofil</label>
+      <select id="review-profile" formControlName="uid" required
+        [attr.aria-invalid]="form.controls.uid.invalid && form.controls.uid.touched"
+        [attr.aria-describedby]="form.controls.uid.invalid && form.controls.uid.touched ? 'review-profile-error' : null">
+        <option value="">Vælg en klient</option>
+        @for (profile of sortedProfiles(); track profile.uid) {
+          <option [value]="profile.uid">{{ profile.firstName }} {{ profile.lastName }} ({{ profile.email }})</option>
+        }
+      </select>
+      @if (form.controls.uid.invalid && form.controls.uid.touched) {
+        <small id="review-profile-error" role="alert">Vælg en klientprofil.</small>
+      }
+      @if (selectedProfile(); as profile) {
+        <p>Navn: {{ profile.firstName }} {{ profile.lastName }} · Alder: {{ profile.age }} år</p>
+      } @else if (!profiles().length) {
+        <p>Ingen klientprofiler tilgængelige.</p>
+      }
+      <label for="review-rating">Rating (1-5)</label>
+      <input id="review-rating" type="number" formControlName="rating" min="1" max="5" step="1" required
+        [attr.aria-invalid]="form.controls.rating.invalid && form.controls.rating.touched"
+        [attr.aria-describedby]="form.controls.rating.invalid && form.controls.rating.touched ? 'review-rating-error' : null" />
+      @if (form.controls.rating.invalid && form.controls.rating.touched) {
+        <small id="review-rating-error" role="alert">Indtast en rating fra 1 til 5.</small>
+      }
+      <label for="review-text">Anmeldelse</label>
+      <textarea id="review-text" formControlName="text" rows="6" required
+        [attr.aria-invalid]="form.controls.text.invalid && form.controls.text.touched"
+        [attr.aria-describedby]="form.controls.text.invalid && form.controls.text.touched ? 'review-text-error' : null"></textarea>
+      @if (form.controls.text.invalid && form.controls.text.touched) {
+        <small id="review-text-error" role="alert">Indtast en anmeldelse.</small>
+      }
+      <button class="primary" type="submit" [disabled]="saving() || loading()">
+        {{ saving() ? 'Gemmer...' : 'Opret anmeldelse' }}
+      </button>
+    </form>
+  </div>
+</section>

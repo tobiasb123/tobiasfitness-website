@@ -1,5 +1,6 @@
 import { inject, Injectable } from '@angular/core';
 import {
+  CreateAdminReviewInput,
   CreateUploadIntentInput,
   CreateUploadIntentReturn,
   DocumentFile,
@@ -141,7 +142,12 @@ export class StorageFunctions {
       file,
     );
 
-    if (!result?.recipe || result.recipe.category !== file.recipe?.category) {
+    if (
+      !result?.recipe ||
+      result.recipe.category !== file.recipe?.category ||
+      JSON.stringify(result.recipe.receiverCategories ?? null) !==
+        JSON.stringify(file.recipe?.receiverCategories ?? null)
+    ) {
       throw new Error(
         'Opskriften kan være gemt, men kategorien blev ikke bekræftet. Opdater Firebase-funktionerne, og gem kategorien igen.',
       );
@@ -154,6 +160,14 @@ export class StorageFunctions {
 
   public async getReviews(): Promise<DocumentFile[]> {
     return this.firbaseService.httpGetPublic<DocumentFile[]>('storage-getReviews');
+  }
+
+  public async createReview(review: CreateAdminReviewInput): Promise<DocumentFile> {
+    return this.firbaseService.httpPost<CreateAdminReviewInput, DocumentFile>('storage-createReview', review);
+  }
+
+  public async deleteReview(id: string): Promise<void> {
+    await this.firbaseService.httpPost<{ id: string }, void>('storage-deleteReview', { id });
   }
 
   public saveReview(

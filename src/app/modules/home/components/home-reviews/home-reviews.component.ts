@@ -11,6 +11,18 @@ export interface HomeReview {
   stars: string;
 }
 
+type ReviewMood = 'sad' | 'neutral' | 'happy';
+
+const FACE_SHAPE =
+  'M 200 30 a 95 95 0 1 0 0 190 a 95 95 0 1 0 0 -190 Z ' +
+  'M 165 94 a 9 9 0 1 0 0 18 a 9 9 0 1 0 0 -18 Z ' +
+  'M 235 94 a 9 9 0 1 0 0 18 a 9 9 0 1 0 0 -18 Z ';
+const MOUTHS: Record<ReviewMood, string> = {
+  sad: 'M 156 171 Q 200 122 244 171 Q 248 178 241 178 Q 200 139 159 178 Q 152 178 156 171 Z',
+  neutral: 'M 160 155 H 240 a 5 5 0 0 1 0 10 H 160 a 5 5 0 0 1 0 -10 Z',
+  happy: 'M 156 153 Q 200 203 244 153 Q 248 146 240 146 Q 200 187 160 146 Q 152 146 156 153 Z',
+};
+
 @Component({
   selector: 'app-home-reviews',
   imports: [LoadingSpinnerComponent, CommonModule],
@@ -38,6 +50,15 @@ export class HomeReviewsComponent {
 
   starCount(i: string) {
     return new Array(this.toNumber(i));
+  }
+
+  reviewMood(stars: string): ReviewMood {
+    const rating = Number(stars);
+    return rating <= 1 ? 'sad' : rating <= 3 ? 'neutral' : 'happy';
+  }
+
+  smileyPath(mood: ReviewMood): string {
+    return FACE_SHAPE + MOUTHS[mood];
   }
 
   createReview(): void {

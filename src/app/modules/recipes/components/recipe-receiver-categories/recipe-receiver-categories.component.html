@@ -1,0 +1,145 @@
+<section class="receivers" aria-labelledby="receivers-heading">
+  <h4 id="receivers-heading">Modtagere</h4>
+
+  @if (assignments().length) {
+    <ul class="summary-list">
+      @for (assignment of assignments(); track assignment.uid) {
+        <li class="summary-item" [class.expanded]="expandedUid() === assignment.uid">
+          <div class="summary-row">
+            <button
+              type="button"
+              class="summary-toggle"
+              [attr.aria-expanded]="expandedUid() === assignment.uid"
+              [attr.aria-controls]="'receiver-edit-' + assignment.uid"
+              [attr.aria-label]="'Rediger kategori for ' + labelFor(assignment.uid)"
+              (click)="toggleExpanded(assignment.uid)"
+            >
+              <span class="avatar" aria-hidden="true">{{ initialsFor(assignment.uid) }}</span>
+              <span class="summary-text">
+                <strong>{{ labelFor(assignment.uid) }}</strong>
+                <span class="summary-category">{{ categoryLabel(assignment.category) }}</span>
+              </span>
+              <span aria-hidden="true">{{ expandedUid() === assignment.uid ? '▴' : '▾' }}</span>
+            </button>
+            <button
+              type="button"
+              class="link-button"
+              [attr.aria-label]="'Fjern modtager ' + labelFor(assignment.uid)"
+              (click)="removeAssignment(assignment.uid)"
+            >
+              Fjern
+            </button>
+          </div>
+          @if (expandedUid() === assignment.uid) {
+            <div
+              class="category-group"
+              [id]="'receiver-edit-' + assignment.uid"
+              role="group"
+              [attr.aria-label]="'Kategori for ' + labelFor(assignment.uid)"
+            >
+              @for (category of categories; track category.value) {
+                <button
+                  type="button"
+                  class="category-button"
+                  [attr.aria-pressed]="assignment.category === category.value"
+                  (click)="setAssignmentCategory(assignment.uid, category.value)"
+                >
+                  {{ category.label }}
+                </button>
+              }
+            </div>
+          }
+        </li>
+      }
+    </ul>
+  }
+
+  @if (isAdding()) {
+    <div class="draft" (keydown.escape)="closeDropdown()">
+      @if (draftUid() === null) {
+        <div class="dropdown">
+          <button
+            type="button"
+            class="dropdown-toggle"
+            aria-haspopup="listbox"
+            [attr.aria-expanded]="dropdownOpen()"
+            (click)="toggleDropdown()"
+          >
+            <span>Vælg modtager</span>
+            <span aria-hidden="true">{{ dropdownOpen() ? '▴' : '▾' }}</span>
+          </button>
+
+          @if (dropdownOpen()) {
+            <div class="dropdown-panel">
+              <input
+                type="search"
+                class="dropdown-search"
+                placeholder="Søg efter bruger"
+                aria-label="Søg efter bruger"
+                [value]="query()"
+                (input)="setQuery($event)"
+              />
+              <ul class="options" role="listbox" aria-label="Modtagere">
+                @if (canAddAll()) {
+                  <li role="option" [attr.aria-selected]="false">
+                    <button type="button" class="option" (click)="selectReceiver('all')">
+                      <span class="avatar" aria-hidden="true">★</span>
+                      <span>Alle</span>
+                    </button>
+                  </li>
+                }
+                @for (user of availableUsers(); track user.uid) {
+                  <li role="option" [attr.aria-selected]="false">
+                    <button type="button" class="option" (click)="selectReceiver(user.uid)">
+                      <span class="avatar" aria-hidden="true">{{ initialsFor(user.uid) }}</span>
+                      <span>{{ user.firstName }} {{ user.lastName }}</span>
+                    </button>
+                  </li>
+                } @empty {
+                  @if (!canAddAll()) {
+                    <li class="no-results">Ingen brugere fundet</li>
+                  }
+                }
+              </ul>
+            </div>
+          }
+        </div>
+      } @else {
+        <div class="selected-card">
+          <span class="avatar large" aria-hidden="true">{{ draftInitials() }}</span>
+          <span class="selected-text">
+            <span class="selected-eyebrow">Valgt modtager</span>
+            <strong>{{ draftLabel() }}</strong>
+          </span>
+          <button type="button" class="link-button" (click)="clearDraftReceiver()">Skift</button>
+        </div>
+
+        <div class="category-group" role="group" [attr.aria-label]="'Kategori for ' + draftLabel()">
+          @for (category of categories; track category.value) {
+            <button
+              type="button"
+              class="category-button"
+              [attr.aria-pressed]="draftCategory() === category.value"
+              (click)="toggleDraftCategory(category.value)"
+            >
+              {{ category.label }}
+            </button>
+          }
+        </div>
+      }
+
+      <div class="draft-actions">
+        <button type="button" class="primary" [disabled]="!canCommit()" (click)="commitDraft()">
+          Næste
+        </button>
+        <button type="button" class="secondary" (click)="cancelAdding()">Annuller</button>
+      </div>
+    </div>
+  } @else if (canAddMore()) {
+    <button type="button" class="add-button" (click)="startAdding()">Tilføj modtager</button>
+  }
+
+  @if (showError() && assignments().length === 0 && !isAdding()) {
+    <span class="field-error" role="alert">Tilføj mindst én modtager med en kategori.</span>
+  }
+</section>

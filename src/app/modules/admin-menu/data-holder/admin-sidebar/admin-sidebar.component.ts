@@ -1,7 +1,7 @@
 import { Component, input, output } from '@angular/core';
 import { UserProfile } from '@models/auth/interfaces';
 
-export type AdminView = 'Profiler' | 'Bookinger' | 'Opskrifter';
+export type AdminView = 'Profiler' | 'Bookinger' | 'Opskrifter' | 'Anmeldelser';
 
 @Component({
   selector: 'app-admin-sidebar',

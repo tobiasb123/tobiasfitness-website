@@ -17,7 +17,7 @@
           <h3>Opskrift info</h3>
 
           <div class="field-group">
-            <app-recipe-receiver-picker [control]="receiverControl" [users]="users()" />
+              <app-recipe-receiver-categories [(assignments)]="assignments" [users]="users()" />
           </div>
 
           <div class="field-group">
@@ -33,16 +33,6 @@
               maxlength="5000"
               formControlName="note"
             ></textarea>
-          </div>
-
-          <div class="field-group">
-            <label for="edit-category">Kategori</label>
-            <select id="edit-category" formControlName="category">
-              <option value="">Ikke kategoriseret</option>
-              @for (category of categories; track category.value) {
-                <option [value]="category.value">{{ category.label }}</option>
-              }
-            </select>
           </div>
 
           <div class="metadata-grid">

@@ -12,7 +12,7 @@ describe('RecipesCreateComponent category', () => {
     fixture.detectChanges();
   });
 
-  it('requires a category and includes the selected value in the upload payload', () => {
+  it('requires a receiver and includes per-receiver categories in the upload payload', () => {
     const component = fixture.componentInstance;
     expect(fixture.nativeElement.textContent).toContain('Næringsindhold pr. portion');
     const fileInput: HTMLInputElement = fixture.nativeElement.querySelector('input[type="file"]');
@@ -25,18 +25,56 @@ describe('RecipesCreateComponent category', () => {
     component.onSubmit(new Event('submit') as SubmitEvent);
     expect(payload).toBeUndefined();
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('#category-error').textContent).toContain(
-      'Vælg en kategori',
-    );
-    const select: HTMLSelectElement = fixture.nativeElement.querySelector('#create-category');
-    expect(Array.from(select.options).some((option) => option.value === 'snack' && option.text === 'Snack')).toBe(true);
-    component.categoryControl.setValue('snack');
+    expect(fixture.nativeElement.textContent).toContain('Tilføj mindst én modtager');
+    component.assignments.set([
+      { uid: 'user-1', category: 'snack' },
+      { uid: 'user-2', category: 'dinner' },
+    ]);
     component.onSubmit(new Event('submit') as SubmitEvent);
+    expect(payload?.receiverUids).toEqual(['user-1', 'user-2']);
     expect(payload?.recipe.category).toBe('snack');
+    expect(payload?.recipe.receiverCategories).toEqual({ 'user-1': 'snack', 'user-2': 'dinner' });
     expect(payload?.recipe.note).toBe('Recipe note');
     expect(payload?.file).toBe(file);
     component.resetForm();
-    expect(component.categoryControl.value).toBe('');
+    expect(component.assignments()).toEqual([]);
+  });
+
+  it('adds a receiver through the step-by-step flow', () => {
+    const component = fixture.componentInstance;
+    fixture.componentRef.setInput('receiverOptions', [
+      { uid: 'user-1', firstName: 'Anna', lastName: 'Hansen' },
+    ]);
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    const click = (selector: string) => {
+      (root.querySelector(selector) as HTMLElement).click();
+      fixture.detectChanges();
+    };
+
+    click('.add-button');
+    const options = root.querySelectorAll('.option');
+    (options[options.length - 1] as HTMLElement).click();
+    fixture.detectChanges();
+    expect(root.querySelector('.selected-card')?.textContent).toContain('Anna Hansen');
+    expect(root.querySelectorAll('.category-button')).toHaveLength(4);
+    expect((root.querySelector('.primary') as HTMLButtonElement).disabled).toBe(true);
+    click('.category-button');
+    click('.category-button');
+    expect((root.querySelector('.primary') as HTMLButtonElement).disabled).toBe(true);
+    click('.category-button');
+    click('.primary');
+
+    expect(component.assignments()).toEqual([{ uid: 'user-1', category: 'breakfast' }]);
+    expect(root.querySelector('.summary-item')?.textContent).toContain('Morgenmad');
+
+    click('.summary-toggle');
+    const buttons = root.querySelectorAll('.summary-item .category-button');
+    expect(buttons).toHaveLength(4);
+    (buttons[3] as HTMLElement).click();
+    fixture.detectChanges();
+    expect(component.assignments()).toEqual([{ uid: 'user-1', category: 'snack' }]);
+    expect(root.querySelector('.summary-item')?.textContent).toContain('Snack');
   });
 
   it('saves normalized groups, instructions, and storage notes for new recipes', () => {
@@ -45,7 +83,7 @@ describe('RecipesCreateComponent category', () => {
     const file = new File(['image'], 'meal.png');
     Object.defineProperty(fileInput, 'files', { value: [file] });
     component.titleControl.setValue('Meal');
-    component.categoryControl.setValue('lunch');
+    component.assignments.set([{ uid: 'all', category: 'lunch' }]);
     component.ingredientGroups.set([
       { title: ' ', items: [' Rice ', ' '] },
       { title: 'Empty', items: [' '] },

@@ -1,0 +1,29 @@
+:host { display: block; }
+h2 { color: #0f172a; }
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 14px; border-bottom: 1px solid #e2e8f0; }
+button {
+  min-height: 42px;
+  padding: 0 16px;
+  border: 1px solid #dbeafe;
+  border-radius: 999px;
+  background: #f8fbff;
+  color: #334155;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+button.active, button.primary { background: #1d4ed8; border-color: #1d4ed8; color: white; }
+button.danger { color: #a11b1b; border-color: #efb4b4; }
+button:disabled { cursor: wait; opacity: 0.6; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+.reviews { list-style: none; padding: 0; display: grid; gap: 12px; }
+.reviews li { border: 1px solid #dbeafe; border-radius: 12px; padding: 16px; }
+.reviews h3 { margin: 0; }
+.reviews button + button { margin-left: 8px; }
+.review-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.review-image { display: block; max-width: min(100%, 240px); max-height: 240px; object-fit: contain; margin-bottom: 12px; }
+form { display: grid; gap: 8px; max-width: 600px; margin-top: 16px; }
+label { font-weight: 600; margin-top: 8px; }
+input, select, textarea { box-sizing: border-box; width: 100%; padding: 10px; border: 1px solid #94a3b8; border-radius: 6px; font: inherit; }
+form button { justify-self: start; margin-top: 12px; }
+small, .error { color: #a11b1b; }
