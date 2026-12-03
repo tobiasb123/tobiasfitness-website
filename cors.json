@@ -1,0 +1,12 @@
+[
+  {
+    "origin": [
+      "https://tobiasbastholmfitness.web.app",
+      "https://tobiasbastholmfitness.firebaseapp.com",
+      "http://localhost:4200",
+      "https://tbfitness.dk"
+    ],
+    "method": ["GET"],
+    "maxAgeSeconds": 3600
+  }
+]

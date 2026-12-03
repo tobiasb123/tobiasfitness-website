@@ -1,0 +1,159 @@
+﻿<section class="progress" aria-labelledby="progress-heading">
+  <div class="section-heading">
+    <h1 id="progress-heading">Fremgangsbilleder</h1>
+    <p>
+      Billederne krypteres i din browser med din adgangskode, før de uploades. Kun du kan se dem –
+      mister du adgangskoden, kan de ikke gendannes.
+    </p>
+  </div>
+
+  @if (service.manifest(); as manifest) {
+    <div class="toolbar">
+      <div class="field">
+        <label for="progress-date">Dato for nye billeder</label>
+        <input id="progress-date" type="date" [formControl]="dateControl" />
+      </div>
+      <form class="field" (submit)="$event.preventDefault(); addCategory()">
+        <label for="progress-new-category">Ny kategori</label>
+        <div class="row">
+          <input id="progress-new-category" type="text" [formControl]="newCategoryControl" />
+          <button
+            type="submit"
+            class="primary-button"
+            [disabled]="busy() || newCategoryControl.invalid"
+          >
+            Tilføj
+          </button>
+        </div>
+      </form>
+      <button type="button" class="secondary-button" (click)="lock()">Lås</button>
+    </div>
+
+    @for (category of manifest.categories; track category.id) {
+      <article class="category">
+        <header>
+          <button
+            type="button"
+            class="toggle"
+            [attr.aria-expanded]="!isCollapsed(category.id)"
+            [attr.aria-controls]="'cat-' + category.id"
+            (click)="toggle(category.id)"
+          >
+            <span class="chevron" aria-hidden="true"></span>
+            <h2>
+              {{ category.name }}
+              <span class="count">{{ photosFor(category).length }}</span>
+            </h2>
+          </button>
+          <div class="row">
+            <label class="primary-button">
+              Tilføj billeder
+              <input
+                class="visually-hidden"
+                type="file"
+                accept="image/*"
+                multiple
+                [disabled]="busy()"
+                [attr.aria-label]="'Tilføj billeder til ' + category.name"
+                (change)="onFileSelected(category, $event)"
+              />
+            </label>
+            <button
+              type="button"
+              class="secondary-button"
+              [disabled]="busy()"
+              (click)="renameCategory(category)"
+            >
+              Omdøb
+            </button>
+            <button
+              type="button"
+              class="danger-button"
+              [disabled]="busy()"
+              (click)="deleteCategory(category)"
+            >
+              Slet
+            </button>
+          </div>
+        </header>
+
+        @if (!isCollapsed(category.id)) {
+          <div class="groups" [id]="'cat-' + category.id">
+            @for (group of groupsFor(category); track group.date) {
+              <section class="date-group">
+                <button
+                  type="button"
+                  class="toggle sub"
+                  [attr.aria-expanded]="!isCollapsed(category.id + group.date)"
+                  [attr.aria-controls]="'grp-' + category.id + group.date"
+                  (click)="toggle(category.id + group.date)"
+                >
+                  <span class="chevron" aria-hidden="true"></span>
+                  <h3>
+                    {{ formatDate(group.date) }}
+                    <span class="count light">{{ group.photos.length }}</span>
+                  </h3>
+                </button>
+
+                @if (!isCollapsed(category.id + group.date)) {
+                  <div class="grid" [id]="'grp-' + category.id + group.date">
+                    @for (photo of group.photos; track photo.id) {
+                      <figure class="photo">
+                        @if (urls()[photo.id]; as url) {
+                          <button
+                            type="button"
+                            class="photo-open"
+                            [attr.aria-label]="'Vis ' + category.name + ' billede fra ' + formatDate(photo.takenAt) + ' i fuld skærm'"
+                            (click)="openViewer(url, category.name + ' ' + formatDate(photo.takenAt), $event)"
+                          >
+                            <img [src]="url" alt="" />
+                          </button>
+                        } @else {
+                          <div class="missing">Utilgængeligt</div>
+                        }
+                        <figcaption>
+                          <button
+                            type="button"
+                            class="danger-button small"
+                            [disabled]="busy()"
+                            [attr.aria-label]="'Slet billede fra ' + formatDate(photo.takenAt)"
+                            (click)="deletePhoto(photo)"
+                          >
+                            Slet
+                          </button>
+                        </figcaption>
+                      </figure>
+                    }
+                  </div>
+                }
+              </section>
+            } @empty {
+              <p class="empty-state">Ingen billeder endnu.</p>
+            }
+          </div>
+        }      </article>
+    }
+  } @else {
+    <form class="unlock" (submit)="$event.preventDefault(); unlock()">
+      <label for="progress-passphrase">Adgangskode til billeder (mindst 8 tegn)</label>
+      <input
+        id="progress-passphrase"
+        type="password"
+        autocomplete="off"
+        [formControl]="passphraseControl"
+      />
+      <button type="submit" class="primary-button" [disabled]="busy() || passphraseControl.invalid">
+        {{ busy() ? 'Låser op…' : 'Lås op' }}
+      </button>
+    </form>
+  }
+</section>
+
+@if (viewer(); as image) {
+  <div class="viewer" role="dialog" aria-modal="true" [attr.aria-label]="image.alt" (click)="closeViewer()">
+    <button type="button" class="viewer-close" aria-label="Luk" (click)="closeViewer()">&times;</button>
+    <img [src]="image.url" [alt]="image.alt" (click)="$event.stopPropagation()" />
+  </div>
+}
+
+

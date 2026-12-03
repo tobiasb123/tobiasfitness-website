@@ -59,6 +59,21 @@ service firebase.storage {
       return request.resource.size <= maxBytes;
     }
 
+    function isOwnerAdmin() {
+      return isSignedIn()
+             && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.admin == true;
+    }
+
+    // Client-side encrypted progress photos: only the uploading owner can access their own path.
+    match /progress-photos/{uid}/{allFiles=**} {
+      allow read: if isOwnerAdmin() && request.auth.uid == uid;
+      allow create, update: if isOwnerAdmin()
+                            && request.auth.uid == uid
+                            && request.resource.contentType == 'application/octet-stream'
+                            && hasMaxSize(30 * 1024 * 1024);
+      allow delete: if isOwnerAdmin() && request.auth.uid == uid;
+    }
+
     match /recipes/pending/{uploadIntentId}/{fileName} {
       allow read: if false;
       allow write: if isSignedIn()

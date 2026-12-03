@@ -22,6 +22,7 @@ import { Subscription } from 'rxjs';
 import { BookingFacade, BookingFunctionsService } from '../booking';
 import moment from '../core/helpers/date-time';
 import { ToastService } from '../core/services/toast/toast.service';
+import { ProgressPhotosComponent } from './progress-photos/progress-photos.component';
 
 export interface BookingRescheduleSelection {
   date: string;
@@ -30,7 +31,7 @@ export interface BookingRescheduleSelection {
 
 @Component({
   selector: 'app-account-management',
-  imports: [ReactiveFormsModule, RouterModule],
+  imports: [ReactiveFormsModule, RouterModule, ProgressPhotosComponent],
   templateUrl: './account-management.component.html',
   styleUrl: './account-management.component.scss',
 })
@@ -65,6 +66,7 @@ export class AccountManagementComponent implements OnInit, OnDestroy {
           .sort((a, b) => a.date.localeCompare(b.date))
       : [];
   });
+  public readonly isOwner = computed(() => !!this.authFunctions.currentUserProfile()?.admin);
   public rescheduleSelections = signal<Record<string, BookingRescheduleSelection>>({});
 
   private readonly profileEffect = effect(() => {
