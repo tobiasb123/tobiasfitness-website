@@ -1,16 +1,26 @@
 import { UserProfile } from '@models/auth/interfaces';
-import { Booking, BookingAvailability, BookingBase, BookingDateBlock, TimePeriod } from '@models/booking/interfaces';
-import { ADMIN_CALENDAR_BOOKING_DURATIONS } from '../../../../models/booking/booking-time-options';
+import {
+  Booking,
+  BookingAvailability,
+  BookingBase,
+  BookingDateBlock,
+  TimePeriod,
+} from '@models/booking/interfaces';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/https';
-import { createAdminEndpoint } from '../../shared/http';
+import { ADMIN_CALENDAR_BOOKING_DURATIONS } from '../../../../models/booking/booking-time-options';
 import { getDateBlocks, setBookingAvailability } from '../../shared/config';
+import { createAdminEndpoint } from '../../shared/http';
 import { getAllUsers, getUser } from '../auth/common/auth.common';
-import { sendMail } from '../mail/common/mail.common';
-import { createScheduledBooking, updateScheduledBooking, validBookingSlot } from '../booking/common/booking-schedule.common';
+import {
+  createScheduledBooking,
+  updateScheduledBooking,
+  validBookingSlot,
+} from '../booking/common/booking-schedule.common';
 import { commonGetServices } from '../booking/common/booking.common';
 import { calendarBookingMail } from '../booking/common/calendar-booking-mail.common';
+import { sendMail } from '../mail/common/mail.common';
 import moment = require('moment-timezone');
 
 const firestore = getFirestore();
@@ -25,16 +35,31 @@ export const updateUserProfile = createAdminEndpoint(async (req, res) => {
   const data = req.body as Partial<UserProfile> | null;
   const address = data?.address;
   if (
-    !data || typeof data.uid !== 'string' || !data.uid || data.uid.includes('/') ||
-    typeof data.firstName !== 'string' || !data.firstName.trim() ||
-    typeof data.lastName !== 'string' || !data.lastName.trim() ||
-    typeof data.email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email.trim()) ||
-    typeof data.age !== 'number' || !Number.isInteger(data.age) || data.age < 1 || data.age > 120 ||
-    typeof data.phoneNumber !== 'string' || !data.phoneNumber.trim() ||
-    !address || typeof address.street !== 'string' || !address.street.trim() ||
-    typeof address.city !== 'string' || !address.city.trim() ||
-    typeof address.postalCode !== 'number' || !Number.isInteger(address.postalCode) ||
-    address.postalCode < 1 || address.postalCode > 9999
+    !data ||
+    typeof data.uid !== 'string' ||
+    !data.uid ||
+    data.uid.includes('/') ||
+    typeof data.firstName !== 'string' ||
+    !data.firstName.trim() ||
+    typeof data.lastName !== 'string' ||
+    !data.lastName.trim() ||
+    typeof data.email !== 'string' ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email.trim()) ||
+    typeof data.age !== 'number' ||
+    !Number.isInteger(data.age) ||
+    data.age < 1 ||
+    data.age > 120 ||
+    typeof data.phoneNumber !== 'string' ||
+    !data.phoneNumber.trim() ||
+    !address ||
+    typeof address.street !== 'string' ||
+    !address.street.trim() ||
+    typeof address.city !== 'string' ||
+    !address.city.trim() ||
+    typeof address.postalCode !== 'number' ||
+    !Number.isInteger(address.postalCode) ||
+    address.postalCode < 1 ||
+    address.postalCode > 9999
   ) {
     throw new HttpsError('invalid-argument', 'Kontrollér brugerens oplysninger.');
   }
@@ -49,7 +74,11 @@ export const updateUserProfile = createAdminEndpoint(async (req, res) => {
     age: data.age,
     email,
     phoneNumber: data.phoneNumber.trim(),
-    address: { street: address.street.trim(), postalCode: address.postalCode, city: address.city.trim() },
+    address: {
+      street: address.street.trim(),
+      postalCode: address.postalCode,
+      city: address.city.trim(),
+    },
   };
   const emailChanged = email !== account.email;
   if (emailChanged && !account.email) {
@@ -63,10 +92,19 @@ export const updateUserProfile = createAdminEndpoint(async (req, res) => {
   } catch (error) {
     if (emailChanged) {
       try {
-        await auth.updateUser(data.uid, { email: account.email, emailVerified: account.emailVerified });
+        await auth.updateUser(data.uid, {
+          email: account.email,
+          emailVerified: account.emailVerified,
+        });
       } catch (rollbackError) {
-        console.error('Kunne ikke gendanne login-e-mail efter fejl ved profilopdatering', rollbackError);
-        throw new HttpsError('internal', 'Profilen kunne ikke gemmes, og login-e-mailen skal kontrolleres manuelt.');
+        console.error(
+          'Kunne ikke gendanne login-e-mail efter fejl ved profilopdatering',
+          rollbackError,
+        );
+        throw new HttpsError(
+          'internal',
+          'Profilen kunne ikke gemmes, og login-e-mailen skal kontrolleres manuelt.',
+        );
       }
     }
     console.error('Kunne ikke gemme brugerprofil', error);
@@ -75,7 +113,10 @@ export const updateUserProfile = createAdminEndpoint(async (req, res) => {
   res.json({ ...existing, ...changes, uid: data.uid });
 });
 
-const parseBookingAvailability = (value: unknown, existingDateBlocks: BookingAvailability['dateBlocks']): BookingAvailability => {
+const parseBookingAvailability = (
+  value: unknown,
+  existingDateBlocks: BookingAvailability['dateBlocks'],
+): BookingAvailability => {
   if (typeof value !== 'object' || value === null) {
     throw new HttpsError('invalid-argument', 'Bookingstiderne er ugyldige');
   }
@@ -106,8 +147,14 @@ const parseBookingAvailability = (value: unknown, existingDateBlocks: BookingAva
       end?: { hour?: unknown; minute?: unknown };
     };
     const parseTime = (time: { hour?: unknown; minute?: unknown } | undefined) => {
-      const hour = typeof time?.hour === 'string' && /^\d{1,2}$/.test(time.hour) ? Number(time.hour) : Number.NaN;
-      const minute = typeof time?.minute === 'string' && /^\d{1,2}$/.test(time.minute) ? Number(time.minute) : Number.NaN;
+      const hour =
+        typeof time?.hour === 'string' && /^\d{1,2}$/.test(time.hour)
+          ? Number(time.hour)
+          : Number.NaN;
+      const minute =
+        typeof time?.minute === 'string' && /^\d{1,2}$/.test(time.minute)
+          ? Number(time.minute)
+          : Number.NaN;
 
       if (
         !Number.isInteger(hour) ||
@@ -145,24 +192,31 @@ const parseBookingAvailability = (value: unknown, existingDateBlocks: BookingAva
   if (input.dateBlocks !== undefined && !Array.isArray(input.dateBlocks)) {
     throw new HttpsError('invalid-argument', 'De blokerede datoer er ugyldige');
   }
-  const dateBlocks = !Array.isArray(input.dateBlocks) ? existingDateBlocks : input.dateBlocks.map((value: unknown): BookingDateBlock => {
-    if (typeof value !== 'object' || value === null) {
-      throw new HttpsError('invalid-argument', 'En blokeret dato er ugyldig');
-    }
-    const block = value as { date?: unknown; timePeriod?: unknown; recurrence?: unknown };
-    if (typeof block.date !== 'string' || !moment(block.date, 'YYYY-MM-DD', true).isValid()) {
-      throw new HttpsError('invalid-argument', 'En blokeret dato er ugyldig');
-    }
-    const timePeriod = block.timePeriod === null ? null : parsePeriod(block.timePeriod);
-    if (timePeriod && minuteValue(timePeriod.start) >= minuteValue(timePeriod.end)) {
-      throw new HttpsError('invalid-argument', 'Sluttid skal være efter starttid');
-    }
-    const recurrence = block.recurrence === undefined ? 'none' : block.recurrence;
-    if (recurrence !== 'none' && recurrence !== 'weekly' && recurrence !== 'monthly' && recurrence !== 'yearly') {
-      throw new HttpsError('invalid-argument', 'Gentagelsen er ugyldig');
-    }
-    return { date: block.date, timePeriod, recurrence };
-  });
+  const dateBlocks = !Array.isArray(input.dateBlocks)
+    ? existingDateBlocks
+    : input.dateBlocks.map((value: unknown): BookingDateBlock => {
+        if (typeof value !== 'object' || value === null) {
+          throw new HttpsError('invalid-argument', 'En blokeret dato er ugyldig');
+        }
+        const block = value as { date?: unknown; timePeriod?: unknown; recurrence?: unknown };
+        if (typeof block.date !== 'string' || !moment(block.date, 'YYYY-MM-DD', true).isValid()) {
+          throw new HttpsError('invalid-argument', 'En blokeret dato er ugyldig');
+        }
+        const timePeriod = block.timePeriod === null ? null : parsePeriod(block.timePeriod);
+        if (timePeriod && minuteValue(timePeriod.start) >= minuteValue(timePeriod.end)) {
+          throw new HttpsError('invalid-argument', 'Sluttid skal være efter starttid');
+        }
+        const recurrence = block.recurrence === undefined ? 'none' : block.recurrence;
+        if (
+          recurrence !== 'none' &&
+          recurrence !== 'weekly' &&
+          recurrence !== 'monthly' &&
+          recurrence !== 'yearly'
+        ) {
+          throw new HttpsError('invalid-argument', 'Gentagelsen er ugyldig');
+        }
+        return { date: block.date, timePeriod, recurrence };
+      });
 
   return { blockedDays, timePeriods, dateBlocks };
 };
@@ -215,7 +269,7 @@ export const deleteBooking = createAdminEndpoint(async (req, res) => {
               <p style="margin: 0; font-size: 14px; color: #475569;">Venlig hilsen<br />Tobias Bastholm</p>
             </div>
             <div style="padding: 0 32px 24px;">
-              <img src="https://tobiasbastholmfitness.dk/Tobias_Bastholm_Fitness_Logo.png" alt="Firma Logo" width="100%" style="display: block; max-width: 240px; margin: 0 auto;" />
+              <img src="https://tbfitness.dk/Tobias_Bastholm_Fitness_Logo.png" alt="Firma Logo" width="100%" style="display: block; max-width: 240px; margin: 0 auto;" />
             </div>
           </div>
         </div>`,
@@ -298,7 +352,7 @@ export const editBooking = createAdminEndpoint(async (req, res) => {
               <p style="margin: 0; font-size: 14px; color: #475569;">Venlig hilsen<br />Tobias Bastholm</p>
             </div>
             <div style="padding: 0 32px 24px;">
-              <img src="https://tobiasbastholmfitness.dk/Tobias_Bastholm_Fitness_Logo.png" alt="Firma Logo" width="100%" style="display: block; max-width: 240px; margin: 0 auto;" />
+              <img src="https://tbfitness.dk/Tobias_Bastholm_Fitness_Logo.png" alt="Firma Logo" width="100%" style="display: block; max-width: 240px; margin: 0 auto;" />
             </div>
           </div>
         </div>`,
@@ -320,12 +374,18 @@ export const createCalendarBooking = createAdminEndpoint(async (req, res) => {
     serviceId?: unknown;
   } | null;
   if (
-    !input || typeof input.uid !== 'string' || !input.uid || input.uid.includes('/') ||
-    typeof input.date !== 'string' || typeof input.start !== 'string' ||
+    !input ||
+    typeof input.uid !== 'string' ||
+    !input.uid ||
+    input.uid.includes('/') ||
+    typeof input.date !== 'string' ||
+    typeof input.start !== 'string' ||
     !/^([01]\d|2[0-3]):[0-5]\d$/.test(input.start) ||
-    typeof input.durationMinutes !== 'number' || !Number.isInteger(input.durationMinutes) ||
+    typeof input.durationMinutes !== 'number' ||
+    !Number.isInteger(input.durationMinutes) ||
     !ADMIN_CALENDAR_BOOKING_DURATIONS.some((duration) => duration === input.durationMinutes) ||
-    typeof input.serviceId !== 'string' || !input.serviceId
+    typeof input.serviceId !== 'string' ||
+    !input.serviceId
   ) {
     throw new HttpsError('invalid-argument', 'Bookingoplysningerne er ugyldige');
   }
@@ -333,17 +393,30 @@ export const createCalendarBooking = createAdminEndpoint(async (req, res) => {
   const endMinutes = hours * 60 + minutes + input.durationMinutes;
   const timePeriod: TimePeriod = {
     start: { hour: input.start.slice(0, 2), minute: input.start.slice(3) },
-    end: { hour: String(Math.floor(endMinutes / 60)).padStart(2, '0'), minute: String(endMinutes % 60).padStart(2, '0') },
+    end: {
+      hour: String(Math.floor(endMinutes / 60)).padStart(2, '0'),
+      minute: String(endMinutes % 60).padStart(2, '0'),
+    },
   };
   if (!validBookingSlot(input.date, timePeriod)) {
     throw new HttpsError('invalid-argument', 'Dato eller tidsrum er ugyldigt');
   }
-  const start = moment.tz(`${input.date} ${input.start}`, 'YYYY-MM-DD HH:mm', true, 'Europe/Copenhagen');
+  const start = moment.tz(
+    `${input.date} ${input.start}`,
+    'YYYY-MM-DD HH:mm',
+    true,
+    'Europe/Copenhagen',
+  );
   const endText = `${input.date} ${timePeriod.end.hour}:${timePeriod.end.minute}`;
   const end = moment.tz(endText, 'YYYY-MM-DD HH:mm', true, 'Europe/Copenhagen');
-  if (!start.isValid() || start.format('YYYY-MM-DD HH:mm') !== `${input.date} ${input.start}` ||
-      !end.isValid() || end.format('YYYY-MM-DD HH:mm') !== endText || !end.isAfter(start) ||
-      !start.isAfter(moment())) {
+  if (
+    !start.isValid() ||
+    start.format('YYYY-MM-DD HH:mm') !== `${input.date} ${input.start}` ||
+    !end.isValid() ||
+    end.format('YYYY-MM-DD HH:mm') !== endText ||
+    !end.isAfter(start) ||
+    !start.isAfter(moment())
+  ) {
     throw new HttpsError('invalid-argument', 'Vælg et gyldigt fremtidigt tidspunkt');
   }
   const service = (await commonGetServices()).find((item) => item.id === input.serviceId);
@@ -374,7 +447,10 @@ export const createCalendarBooking = createAdminEndpoint(async (req, res) => {
   res.json({ booking, notificationSent });
 });
 
-const matchesExpectedSlot = (booking: Booking, expected: Pick<Booking, 'date' | 'timePeriod'>): boolean =>
+const matchesExpectedSlot = (
+  booking: Booking,
+  expected: Pick<Booking, 'date' | 'timePeriod'>,
+): boolean =>
   booking.date === expected.date &&
   booking.timePeriod.start.hour === expected.timePeriod.start.hour &&
   booking.timePeriod.start.minute === expected.timePeriod.start.minute &&
@@ -385,19 +461,36 @@ const calendarRequest = (value: unknown) => {
   if (!value || typeof value !== 'object') {
     throw new HttpsError('invalid-argument', 'Bookingoplysningerne er ugyldige');
   }
-  const input = value as { id?: unknown; expected?: { date?: string; timePeriod?: TimePeriod }; date?: string; timePeriod?: TimePeriod };
-  if (typeof input.id !== 'string' || !input.id || input.id.includes('/') ||
-      !input.expected || !validBookingSlot(input.expected.date, input.expected.timePeriod)) {
+  const input = value as {
+    id?: unknown;
+    expected?: { date?: string; timePeriod?: TimePeriod };
+    date?: string;
+    timePeriod?: TimePeriod;
+  };
+  if (
+    typeof input.id !== 'string' ||
+    !input.id ||
+    input.id.includes('/') ||
+    !input.expected ||
+    !validBookingSlot(input.expected.date, input.expected.timePeriod)
+  ) {
     throw new HttpsError('invalid-argument', 'Bookingoplysningerne er ugyldige');
   }
-  return { id: input.id, expected: { date: input.expected.date, timePeriod: input.expected.timePeriod },
-    date: input.date, timePeriod: input.timePeriod };
+  return {
+    id: input.id,
+    expected: { date: input.expected.date, timePeriod: input.expected.timePeriod },
+    date: input.date,
+    timePeriod: input.timePeriod,
+  };
 };
 
 const notifyCalendarChange = async (booking: Booking, cancelled: boolean): Promise<boolean> => {
   try {
-    await sendMail(booking.email, cancelled ? 'Aflyst booking' : 'Din booking er blevet ændret',
-      calendarBookingMail(booking, cancelled ? 'cancelled' : 'rescheduled'));
+    await sendMail(
+      booking.email,
+      cancelled ? 'Aflyst booking' : 'Din booking er blevet ændret',
+      calendarBookingMail(booking, cancelled ? 'cancelled' : 'rescheduled'),
+    );
     return true;
   } catch (error) {
     console.error('Booking blev ændret, men kundens mail kunne ikke sendes', error);
@@ -412,7 +505,12 @@ export const rescheduleCalendarBooking = createAdminEndpoint(async (req, res) =>
   }
   const snapshot = await bookingsCollection.doc(input.id).get();
   if (!snapshot.exists) throw new HttpsError('not-found', 'Booking findes ikke');
-  const proposed: Booking = { ...snapshot.data() as Booking, id: input.id, date: input.date, timePeriod: input.timePeriod };
+  const proposed: Booking = {
+    ...(snapshot.data() as Booking),
+    id: input.id,
+    date: input.date,
+    timePeriod: input.timePeriod,
+  };
   const current = await updateScheduledBooking(proposed, input.expected);
   const updated: Booking = { ...current, date: input.date, timePeriod: input.timePeriod };
   const notificationSent = await notifyCalendarChange(updated, false);

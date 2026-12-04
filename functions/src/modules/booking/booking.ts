@@ -131,7 +131,7 @@ export const newBooking = createAuthEndpoint(async (req, res, user) => {
   const bookingEndMinute = String(data.timePeriod.end.minute).padStart(2, '0');
   const bookingTime = `kl. ${bookingStartHour}:${bookingStartMinute} - ${bookingEndHour}:${bookingEndMinute}`;
   const accountManagementUrl =
-    'https://tobiasbastholmfitness.dk/account-management#bookings-section';
+    'https://tbfitness.dk/account-management#bookings-section';
 
   const bookingDoc = await createScheduledBooking(data);
   const booking = await Promise.resolve(bookingDoc)
@@ -161,7 +161,7 @@ export const newBooking = createAuthEndpoint(async (req, res, user) => {
               <p style="margin: 0; font-size: 14px; color: #475569;">Venlig hilsen<br />Tobias Bastholm</p>
             </div>
             <div style="padding: 0 32px 24px;">
-              <img src="https://tobiasbastholmfitness.dk/Tobias_Bastholm_Fitness_Logo.png" alt="Firma Logo" width="100%" style="display: block; max-width: 240px; margin: 0 auto;" />
+              <img src="https://tbfitness.dk/Tobias_Bastholm_Fitness_Logo.png" alt="Firma Logo" width="100%" style="display: block; max-width: 240px; margin: 0 auto;" />
             </div>
           </div>
         </div>`,
@@ -188,7 +188,7 @@ export const newBooking = createAuthEndpoint(async (req, res, user) => {
                   <p style="margin: 0; font-size: 14px; color: #475569;">Venlig hilsen<br />Tobias Bastholm</p>
                 </div>
                 <div style="padding: 0 32px 24px;">
-                  <img src="https://tobiasbastholmfitness.dk/Tobias_Bastholm_Fitness_Logo.png" alt="Firma Logo" width="100%" style="display: block; max-width: 240px; margin: 0 auto;" />
+                  <img src="https://tbfitness.dk/Tobias_Bastholm_Fitness_Logo.png" alt="Firma Logo" width="100%" style="display: block; max-width: 240px; margin: 0 auto;" />
                 </div>
               </div>
             </div>`,
