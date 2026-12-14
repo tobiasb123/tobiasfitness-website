@@ -180,6 +180,36 @@ h3 {
   overflow-wrap: anywhere;
 }
 
+.on-call-hours {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: fit-content;
+  margin: 2px 0 2px;
+  padding: 10px 14px;
+  border: 1px solid rgba(191, 219, 254, 0.14);
+  border-left: 3px solid #38bdf8;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #e0f2fe;
+  font-family: Poppins;
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+
+.on-call-label {
+  color: #7dd3fc;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.on-call-hours strong {
+  color: white;
+  font-size: 0.9rem;
+}
+
 .link {
   text-decoration: none;
   transition:
