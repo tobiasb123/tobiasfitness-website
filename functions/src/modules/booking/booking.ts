@@ -17,7 +17,11 @@ import {
 import { isDateBlocked } from '../../../../models/booking/booking-availability';
 import { createAdminEndpoint, createAuthEndpoint, createPublicEndpoint } from '../../shared/http';
 import { getUser } from '../auth/common/auth.common';
-import { sendMail } from '../mail/common/mail.common';
+import { escapeMailText, sendMail } from '../mail/common/mail.common';
+import {
+  isSpecialMeetingService,
+  SPECIAL_MEETING_DESCRIPTION_MAX_LENGTH,
+} from '../../../../models/booking/booking-service';
 import { commonGetBookings, commonGetServices } from './common/booking.common';
 import { createScheduledBooking } from './common/booking-schedule.common';
 import { createCalendarFeed } from './common/calendar-feed.common';
@@ -82,6 +86,27 @@ export const getCalendarFeed = createPublicEndpoint(async (req, res) => {
 export const newBooking = createAuthEndpoint(async (req, res, user) => {
   const userProfile = await getUser(user.uid);
   const data = req.body as BookingBase;
+  const serviceDescription =
+    typeof data.serviceDescription === 'string' ? data.serviceDescription.trim() : '';
+  const isSpecialMeeting =
+    typeof data.service === 'string' && isSpecialMeetingService(data.service);
+
+  if (
+    isSpecialMeeting &&
+    (!serviceDescription || serviceDescription.length > SPECIAL_MEETING_DESCRIPTION_MAX_LENGTH)
+  ) {
+    throw new HttpsError(
+      'invalid-argument',
+      `Beskrivelsen skal være mellem 1 og ${SPECIAL_MEETING_DESCRIPTION_MAX_LENGTH} tegn`,
+    );
+  }
+  const bookingData: BookingBase = {
+    ...data,
+    serviceDescription: isSpecialMeeting ? serviceDescription : undefined,
+  };
+  const descriptionHtml = serviceDescription
+    ? `<p style="margin: 12px 0 0; font-size: 15px; white-space: pre-wrap;"><strong>Beskrivelse:</strong><br />${escapeMailText(serviceDescription)}</p>`
+    : '';
   const currentDate = moment();
   const chosenDate = moment(data.date, 'YYYY-MM-DD', true);
 
@@ -133,7 +158,7 @@ export const newBooking = createAuthEndpoint(async (req, res, user) => {
   const accountManagementUrl =
     'https://tbfitness.dk/account-management#bookings-section';
 
-  const bookingDoc = await createScheduledBooking(data);
+  const bookingDoc = await createScheduledBooking(bookingData);
   const booking = await Promise.resolve(bookingDoc)
     .then(async (bookingDoc) => {
       return sendMail(
@@ -151,6 +176,7 @@ export const newBooking = createAuthEndpoint(async (req, res, user) => {
                 <p style="margin: 0 0 8px; font-size: 15px;"><strong>Navn:</strong> ${data.firstName} ${data.lastName}</p>
                 <p style="margin: 0 0 8px; font-size: 15px;"><strong>Dato:</strong> ${bookingDate}</p>
                 <p style="margin: 0; font-size: 15px;"><strong>Tid:</strong> ${bookingTime}</p>
+                ${descriptionHtml}
               </div>
               <p style="margin: 0 0 16px; font-size: 15px;">Du kan administrere og få overblik over din booking direkte i din konto.</p>
               <p style="margin: 0 0 24px;">
@@ -183,6 +209,7 @@ export const newBooking = createAuthEndpoint(async (req, res, user) => {
                     <p style="margin: 0 0 8px; font-size: 15px;"><strong>Dato:</strong> ${bookingDate}</p>
                     <p style="margin: 0 0 8px; font-size: 15px;"><strong>Tid:</strong> ${bookingTime}</p>
                     <p style="margin: 0; font-size: 15px;"><strong>Service:</strong> ${data.service}</p>
+                    ${descriptionHtml}
                   </div>
                   <p style="margin: 0 0 8px; font-size: 14px; color: #475569;">Hvis kunden ønsker at aflyse eller ændre booking, skal de sende en mail til <a href="mailto:pt@tbfitness.dk" style="color: #2563eb; text-decoration: none;">pt@tbfitness.dk</a>.</p>
                   <p style="margin: 0; font-size: 14px; color: #475569;">Venlig hilsen<br />Tobias Bastholm</p>

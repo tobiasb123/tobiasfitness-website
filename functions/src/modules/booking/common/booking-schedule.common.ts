@@ -96,6 +96,7 @@ export async function updateScheduledBooking(
             email: data.email,
             phoneNumber: data.phoneNumber,
             service: data.service,
+            serviceDescription: data.serviceDescription ?? current.serviceDescription,
             date: data.date,
             timePeriod: data.timePeriod,
           },

@@ -14,6 +14,11 @@ import { UserProfile } from '@models/auth/interfaces';
 import { DEFAULT_BLOCKED_DAYS } from '@models/booking/booking-availability';
 import { BOOKING_TIME_OPTIONS } from '@models/booking/booking-time-options';
 import { BookedSlot, BookingBase, BookingDateBlock, Service, TimePeriod } from '@models/booking/interfaces';
+import {
+  isSpecialMeetingService,
+  SPECIAL_MEETING_DESCRIPTION_MAX_LENGTH,
+  SPECIAL_MEETING_SERVICE,
+} from '@models/booking/booking-service';
 import { AuthFunctionsService } from '@modules/auth';
 import { Subscription } from 'rxjs';
 import { ToastService } from '../../core/services/toast/toast.service';
@@ -61,12 +66,16 @@ export class BookingComponent implements OnInit, OnDestroy {
   timeControl = new FormControl<string>('', [Validators.required]);
   serviceControl = new FormControl<string>('', [Validators.required]);
   priceControl = new FormControl<string>('');
+  serviceDescriptionControl = new FormControl<string | null>('', [
+    Validators.maxLength(SPECIAL_MEETING_DESCRIPTION_MAX_LENGTH),
+  ]);
 
   formGroup = new FormGroup({
     date: this.dateControl,
     time: this.timeControl,
     service: this.serviceControl,
     pris: this.priceControl,
+    serviceDescription: this.serviceDescriptionControl,
   });
 
   hourOptions = signal<string[]>(BOOKING_TIME_OPTIONS);
@@ -86,7 +95,11 @@ export class BookingComponent implements OnInit, OnDestroy {
 
     this.subs.push(
       this.servicesFacade.getServices().subscribe((services) => {
-        this.serviceFormComponents.set(services);
+        this.serviceFormComponents.set(
+          services.some((service) => isSpecialMeetingService(service.title))
+            ? services
+            : [...services, SPECIAL_MEETING_SERVICE],
+        );
       }),
     );
 
@@ -151,7 +164,15 @@ export class BookingComponent implements OnInit, OnDestroy {
 
     if (this.formGroup.invalid) {
       this.formGroup.markAllAsTouched();
-      this.toast.open('Vælg en service, dato og tid.', 'error');
+      this.toast.open(
+        isSpecialMeetingService(this.serviceControl.value ?? '') &&
+          this.serviceDescriptionControl.invalid
+          ? this.serviceDescriptionControl.hasError('maxlength')
+            ? `Beskrivelsen må højst være ${SPECIAL_MEETING_DESCRIPTION_MAX_LENGTH} tegn.`
+            : 'Beskriv venligst, hvad du ønsker og har brug for.'
+          : 'Vælg en service, dato og tid.',
+        'error',
+      );
       return;
     }
 
@@ -187,6 +208,9 @@ export class BookingComponent implements OnInit, OnDestroy {
       date: this.dateControl.value,
       timePeriod: timePeriod,
       service: this.serviceControl.value,
+      serviceDescription: isSpecialMeetingService(this.serviceControl.value)
+        ? this.serviceDescriptionControl.value?.trim()
+        : undefined,
     };
 
     this.isBooking.set(true);
@@ -218,6 +242,20 @@ export class BookingComponent implements OnInit, OnDestroy {
 
   onServiceSelected(service: Service): void {
     this.selectedService.set(service);
+    const isSpecialMeeting = isSpecialMeetingService(service.title);
+    this.serviceDescriptionControl.setValidators(
+      isSpecialMeeting
+        ? [
+            Validators.required,
+            Validators.pattern(/\S/),
+            Validators.maxLength(SPECIAL_MEETING_DESCRIPTION_MAX_LENGTH),
+          ]
+        : [Validators.maxLength(SPECIAL_MEETING_DESCRIPTION_MAX_LENGTH)],
+    );
+    if (!isSpecialMeeting) {
+      this.serviceDescriptionControl.reset('');
+    }
+    this.serviceDescriptionControl.updateValueAndValidity({ emitEvent: false });
 
     if (service.title === 'Personligt Coachingforløb') {
       this.serviceControl.setValue(service.title + ' - ' + service.time);

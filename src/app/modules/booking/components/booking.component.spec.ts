@@ -127,4 +127,74 @@ describe('BookingComponent booking availability', () => {
       vi.restoreAllMocks();
     },
   );
+
+  it('requires and includes a description for special meeting bookings', async () => {
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    const newBooking = vi.fn().mockResolvedValue({
+      id: 'booking-2',
+      uid: profile.uid,
+      date: '2027-01-05',
+      timePeriod: availability.timePeriods[0],
+    });
+    const bookingFacade = { newBooking: vi.fn() };
+    await TestBed.configureTestingModule({
+      imports: [BookingComponent],
+      providers: [
+        { provide: AuthFunctionsService, useValue: { currentUserProfile: signal(profile) } },
+        {
+          provide: BookingFunctionsService,
+          useValue: {
+            getBookingAvailability: vi.fn().mockResolvedValue(availability),
+            getBookedSlots: vi.fn().mockResolvedValue([]),
+            newBooking,
+          },
+        },
+        { provide: BookingFacade, useValue: bookingFacade },
+        {
+          provide: ServicesFacade,
+          useValue: {
+            getServices: () => of([]),
+            isLoadingServices: () => of(false),
+            getLoadingServicesError: () => of(''),
+          },
+        },
+        { provide: ToastService, useValue: { open: vi.fn() } },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(BookingComponent);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    await vi.waitFor(() => expect(component.scheduleLoading()).toBe(false));
+    expect(component.serviceFormComponents().map((service) => service.title)).toContain(
+      'Særligt møde',
+    );
+
+    const specialService = component.serviceFormComponents().find(
+      (service) => service.id === 'special-meeting',
+    );
+    if (!specialService) {
+      throw new Error('The special meeting service should be available');
+    }
+    component.onServiceSelected(specialService);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('#service-description')).not.toBeNull();
+    component.dateControl.setValue('2027-01-05');
+    component.timeControl.setValue('09:00 - 10:00');
+    component.goToSchedule();
+    component.serviceDescriptionControl.setValue('   ');
+    component.onSubmit(new Event('submit') as SubmitEvent);
+    expect(newBooking).not.toHaveBeenCalled();
+
+    component.serviceDescriptionControl.setValue('I need help with my training plan.');
+    component.onSubmit(new Event('submit') as SubmitEvent);
+    await vi.waitFor(() => expect(bookingFacade.newBooking).toHaveBeenCalledOnce());
+    expect(newBooking).toHaveBeenCalledWith(
+      expect.objectContaining({
+        service: 'Særligt møde',
+        serviceDescription: 'I need help with my training plan.',
+      }),
+    );
+    fixture.destroy();
+    vi.restoreAllMocks();
+  });
 });

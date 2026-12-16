@@ -7,6 +7,11 @@ const MAILGUN_BASE_URL = 'https://api.eu.mailgun.net';
 const MAILGUN_DOMAIN = 'pt.tbfitness.dk';
 const MAIL_FROM = 'TBFitness <pt@tbfitness.dk>';
 
+export const escapeMailText = (value: string): string =>
+  value.replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[character] || character);
+
 export const sendMail = async (mail: string, subject: string, html: string): Promise<void> => {
   const body = new URLSearchParams({ from: MAIL_FROM, to: mail, subject, html });
 

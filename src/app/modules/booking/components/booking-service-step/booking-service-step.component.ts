@@ -1,4 +1,9 @@
-import { Component, computed, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import { FormControl, ReactiveFormsModule } from '@angular/forms';
+import {
+  isSpecialMeetingService as isSpecialMeetingServiceName,
+  SPECIAL_MEETING_DESCRIPTION_MAX_LENGTH,
+} from '@models/booking/booking-service';
 import { Service } from '@models/booking/interfaces';
 import { LoadingSpinnerComponent } from '../../../core/components/loading-spinner/loading-spinner.component';
 
@@ -13,9 +18,10 @@ const NO_SERVICE_SELECTED: Service = {
 
 @Component({
   selector: 'app-booking-service-step',
-  imports: [LoadingSpinnerComponent],
+  imports: [LoadingSpinnerComponent, ReactiveFormsModule],
   templateUrl: './booking-service-step.component.html',
   styleUrl: './booking-service-step.component.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class BookingServiceStepComponent {
   services = input<Service[]>([]);
@@ -23,11 +29,14 @@ export class BookingServiceStepComponent {
   error = input('');
   active = input(false);
   selectedService = input<Service | null>(null);
+  descriptionControl = input.required<FormControl<string | null>>();
 
   serviceSelected = output<Service>();
   nextRequested = output<void>();
 
   overviewService = computed(() => this.selectedService() ?? NO_SERVICE_SELECTED);
+  isSpecialMeetingService = isSpecialMeetingServiceName;
+  descriptionMaxLength = SPECIAL_MEETING_DESCRIPTION_MAX_LENGTH;
 
   isSelected(service: Service): boolean {
     return (

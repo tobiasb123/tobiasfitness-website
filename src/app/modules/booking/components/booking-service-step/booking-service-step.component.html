@@ -14,7 +14,9 @@
         [class.selected]="isSelected(service)"
         (click)="selectService(service)"
       >
-        <img src="{{ service.image }}" />
+        @if (service.image) {
+          <img [src]="service.image" [alt]="service.title" />
+        }
         <label class="service-label">{{ service.title }}</label>
         <label class="service-label">{{ service.time }}</label>
         <div class="service-pricing">
@@ -26,8 +28,44 @@
             </div>
           }
         </div>
-        <img class="check-mark" src="service-checkmark.png" />
       </div>
+    }
+
+    @if (selectedService(); as service) {
+      @if (isSpecialMeetingService(service.title)) {
+        <div class="special-service-description">
+          <label for="service-description">Fortæl, hvad du ønsker og har brug for *</label>
+          <textarea
+            id="service-description"
+            [formControl]="descriptionControl()"
+            rows="4"
+            [attr.maxlength]="descriptionMaxLength"
+            required
+            [attr.aria-describedby]="
+              descriptionControl().invalid && descriptionControl().touched
+                ? 'service-description-hint service-description-error'
+                : 'service-description-hint'
+            "
+            [attr.aria-invalid]="
+              descriptionControl().invalid && descriptionControl().touched ? 'true' : null
+            "
+          ></textarea>
+          <small id="service-description-hint">Beskriv dine ønsker og behov for mødet.</small>
+          @if (
+            (descriptionControl().hasError('required') ||
+              descriptionControl().hasError('pattern')) &&
+            descriptionControl().touched
+          ) {
+            <small id="service-description-error" role="alert">
+              *Beskriv venligst, hvad du ønsker og har brug for.
+            </small>
+          } @else if (descriptionControl().hasError('maxlength') && descriptionControl().touched) {
+            <small id="service-description-error" role="alert">
+              Beskrivelsen må højst være {{ descriptionMaxLength }} tegn.
+            </small>
+          }
+        </div>
+      }
     }
 
     <button type="button" (click)="onNext()">Næste</button>

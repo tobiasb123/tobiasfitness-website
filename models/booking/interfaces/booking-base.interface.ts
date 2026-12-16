@@ -9,4 +9,5 @@ export interface BookingBase {
   date: string;
   timePeriod: TimePeriod;
   service: string;
+  serviceDescription?: string;
 }

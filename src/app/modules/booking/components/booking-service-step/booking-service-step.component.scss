@@ -52,6 +52,30 @@
     button {
       @include buttons.primary-button;
     }
+
+    .special-service-description {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      width: 100%;
+      color: #0f172a;
+
+      label {
+        width: 100%;
+        font-weight: 600;
+      }
+
+      textarea {
+        width: 100%;
+        min-height: 120px;
+        padding: 12px;
+        border: 1px solid #94a3b8;
+        border-radius: 4px;
+        color: #0f172a;
+        font: inherit;
+        resize: vertical;
+      }
+    }
   }
 
   .service-element {
@@ -120,15 +144,6 @@
       background: #e8f1ff;
       border-color: #2563eb;
       position: relative;
-
-      .check-mark {
-        display: flex;
-        position: absolute;
-      }
-    }
-
-    .check-mark {
-      display: none;
     }
   }
 
