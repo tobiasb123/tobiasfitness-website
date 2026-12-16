@@ -8,7 +8,7 @@
   }
 
   <app-prices-services-list
-    [services]="generalServices()"
+    [services]="displayedServices()"
     [loading]="servicesLoading()"
     [error]="servicesError()"
     [isAdmin]="!!userProfile?.admin"

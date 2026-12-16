@@ -12,8 +12,12 @@
   @for (service of services(); track service.id) {
     <div class="service">
       <div class="image-frame">
-        <img class="image-backdrop" [src]="service.image" alt="" aria-hidden="true" />
-        <img class="image-main" [src]="service.image" [alt]="service.title" />
+        @if (service === specialMeetingService) {
+          <img class="image-main" [ngSrc]="service.image" alt="Tobias Bastholm Fitness" fill />
+        } @else {
+          <img class="image-backdrop" [src]="service.image" alt="" aria-hidden="true" />
+          <img class="image-main" [src]="service.image" [alt]="service.title" />
+        }
       </div>
       <div class="disc">
         <h2>{{ service.title }}</h2>
@@ -30,7 +34,7 @@
           <strong>{{ service.time }}</strong>
         </p>
         <p class="service-description" tabindex="0">{{ service.description }}</p>
-        @if (isAdmin()) {
+        @if (isAdmin() && service !== specialMeetingService) {
           <div class="admin-actions" aria-label="Administrer ydelse">
             <button class="edit-button" type="button" [disabled]="!!serviceUpdateState().updatingServiceId" (click)="openEditor(service)">Rediger</button>
             <button

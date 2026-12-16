@@ -17,7 +17,7 @@ import { BookedSlot, BookingBase, BookingDateBlock, Service, TimePeriod } from '
 import {
   isSpecialMeetingService,
   SPECIAL_MEETING_DESCRIPTION_MAX_LENGTH,
-  SPECIAL_MEETING_SERVICE,
+  withSpecialMeetingService,
 } from '@models/booking/booking-service';
 import { AuthFunctionsService } from '@modules/auth';
 import { Subscription } from 'rxjs';
@@ -95,11 +95,7 @@ export class BookingComponent implements OnInit, OnDestroy {
 
     this.subs.push(
       this.servicesFacade.getServices().subscribe((services) => {
-        this.serviceFormComponents.set(
-          services.some((service) => isSpecialMeetingService(service.title))
-            ? services
-            : [...services, SPECIAL_MEETING_SERVICE],
-        );
+        this.serviceFormComponents.set(withSpecialMeetingService(services));
       }),
     );
 

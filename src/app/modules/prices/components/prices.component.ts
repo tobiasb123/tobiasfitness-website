@@ -1,5 +1,6 @@
 import {
   Component,
+  computed,
   effect,
   inject,
   OnDestroy,
@@ -11,6 +12,7 @@ import { Router, RouterModule } from '@angular/router';
 import { CreateHotToastRef } from '@ngxpert/hot-toast';
 import { UserProfile } from '@models/auth/interfaces';
 import { Service } from '@models/booking/interfaces';
+import { withSpecialMeetingService } from '@models/booking/booking-service';
 import { AUTH_STATE, AuthFunctionsService } from '@modules/auth';
 import { ToastService } from '@modules/core';
 import { Subscription } from 'rxjs';
@@ -43,6 +45,7 @@ export class PricesComponent implements OnInit, OnDestroy {
   uploadProgress = signal<number | null>(null);
 
   generalServices: WritableSignal<Service[]> = signal([]);
+  displayedServices = computed(() => withSpecialMeetingService(this.generalServices()));
   servicesLoading = signal(false);
   servicesError = signal('');
   serviceUpdateState = signal<ServiceUpdateState>({

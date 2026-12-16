@@ -14,7 +14,15 @@
         [class.selected]="isSelected(service)"
         (click)="selectService(service)"
       >
-        @if (service.image) {
+        @if (service === specialMeetingService) {
+          <img
+            class="special-service-image"
+            [ngSrc]="service.image"
+            width="120"
+            height="60"
+            alt="Tobias Bastholm Fitness"
+          />
+        } @else if (service.image) {
           <img [src]="service.image" [alt]="service.title" />
         }
         <label class="service-label">{{ service.title }}</label>

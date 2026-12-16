@@ -1,5 +1,7 @@
 import { Component, effect, ElementRef, input, output, signal, viewChild } from '@angular/core';
+import { NgOptimizedImage } from '@angular/common';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
+import { SPECIAL_MEETING_SERVICE } from '@models/booking/booking-service';
 import { Service } from '@models/booking/interfaces';
 import { ServiceUpdateState } from '../../../booking/store/services.selectors';
 import { LoadingSpinnerComponent } from '../../../core/components/loading-spinner/loading-spinner.component';
@@ -7,11 +9,12 @@ import { PricesServicesHeaderComponent } from '../prices-services-header/prices-
 
 @Component({
   selector: 'app-prices-services-list',
-  imports: [PricesServicesHeaderComponent, LoadingSpinnerComponent, ReactiveFormsModule],
+  imports: [PricesServicesHeaderComponent, LoadingSpinnerComponent, NgOptimizedImage, ReactiveFormsModule],
   templateUrl: './prices-services-list.component.html',
   styleUrl: './prices-services-list.component.scss',
 })
 export class PricesServicesListComponent {
+  readonly specialMeetingService = SPECIAL_MEETING_SERVICE;
   private readonly editDialog = viewChild<ElementRef<HTMLDialogElement>>('editDialog');
 
   services = input<Service[]>([]);
