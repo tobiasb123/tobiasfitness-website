@@ -29,6 +29,16 @@ form {
     cursor: pointer;
   }
 
+  .booking-confirmation {
+    max-width: 720px;
+    padding: 56px 20px 100px;
+
+    a {
+      display: inline-block;
+      margin: 0 1rem 0.5rem 0;
+    }
+  }
+
   button:focus-visible {
     outline: 3px solid #1d4ed8;
     outline-offset: 3px;

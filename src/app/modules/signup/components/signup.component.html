@@ -98,18 +98,16 @@
       </div>
 
       <div class="form-element full">
-        <label for="age">Alder*</label>
+        <label for="dateOfBirth">Fødselsdato*</label>
         <input
-          id="age"
-          name="age"
-          type="number"
-          min="1"
-          max="120"
-          placeholder="30"
-          [formControl]="ageControl"
+          id="dateOfBirth"
+          name="dateOfBirth"
+          type="date"
+          autocomplete="bday"
+          [formControl]="dateOfBirthControl"
         />
-        @if (ageControl.invalid && ageControl.touched) {
-          <small class="form-error">*Alder skal vaere mellem 1 og 120.</small>
+        @if (dateOfBirthControl.invalid && dateOfBirthControl.touched) {
+          <small class="form-error">*Vælg en gyldig fødselsdato.</small>
         }
       </div>
 

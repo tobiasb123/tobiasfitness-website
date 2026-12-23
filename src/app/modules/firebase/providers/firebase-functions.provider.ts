@@ -12,7 +12,7 @@ export function provideFirebaseFunctions(): EnvironmentProviders {
     {
       provide: FIREBASE_FUNCTIONS_BASE_URL,
       useValue: isEmulator
-        ? `http://localhost:5001/${FIREBASE_PROJECT_ID}/${FUNCTIONS_REGION}`
+        ? `http://127.0.0.1:5001/demo-tbfitness/${FUNCTIONS_REGION}`
         : `https://${FUNCTIONS_REGION}-${FIREBASE_PROJECT_ID}.cloudfunctions.net`,
     },
   ]);

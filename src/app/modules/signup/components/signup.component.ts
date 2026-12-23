@@ -20,10 +20,9 @@ export class SignupComponent implements OnInit {
 
   firstnameControl = new FormControl<string>('', [Validators.required]);
   lastnameControl = new FormControl<string>('', [Validators.required]);
-  ageControl = new FormControl<number>(null, [
+  dateOfBirthControl = new FormControl<string>('', [
     Validators.required,
-    Validators.min(1),
-    Validators.max(120),
+    Validators.pattern(/^\d{4}-\d{2}-\d{2}$/),
   ]);
   phonenumberControl = new FormControl<string>('', [Validators.required]);
   streetControl = new FormControl<string>('', [Validators.required]);
@@ -35,7 +34,7 @@ export class SignupComponent implements OnInit {
   formGroup = new FormGroup({
     firstname: this.firstnameControl,
     lastname: this.lastnameControl,
-    age: this.ageControl,
+    dateOfBirth: this.dateOfBirthControl,
     phonenumber: this.phonenumberControl,
     street: this.streetControl,
     postalCode: this.postalCodeControl,
@@ -84,7 +83,7 @@ export class SignupComponent implements OnInit {
         this.passwordControl.value,
         this.firstnameControl.value,
         this.lastnameControl.value,
-        this.ageControl.value,
+        this.dateOfBirthControl.value,
         this.phonenumberControl.value,
         this.address,
       )

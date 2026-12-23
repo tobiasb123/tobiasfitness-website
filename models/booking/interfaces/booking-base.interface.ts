@@ -10,4 +10,37 @@ export interface BookingBase {
   timePeriod: TimePeriod;
   service: string;
   serviceDescription?: string;
+  status?: BookingStatus;
+  trainingProgramId?: string;
+  contractId?: string;
+  paymentStatus?: BookingPaymentStatus;
+  cancellationFeeOre?: number;
+  googleCalendarEventId?: string;
+  snapshot?: BookingServiceSnapshot;
+  reservationId?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type BookingStatus =
+  | 'pending'
+  | 'awaiting_contract'
+  | 'awaiting_guardian'
+  | 'confirmed'
+  | 'completed'
+  | 'cancelled'
+  | 'no_show'
+  | 'expired';
+
+export type BookingPaymentStatus = 'pending' | 'paid' | 'refunded' | 'not_applicable';
+
+export interface BookingServiceSnapshot {
+  serviceId: string;
+  name: string;
+  description: string;
+  priceOre: number;
+  durationMinutes: number;
+  location: string;
+  cancellationPolicy: string;
+  acceptedAt: string;
 }

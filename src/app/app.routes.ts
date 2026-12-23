@@ -1,4 +1,5 @@
 import { Route } from '@angular/router';
+import { adminGuard, authenticatedGuard, verifiedEmailGuard } from '@modules/auth';
 
 export interface RouteExt extends Route {
   displayName?: string;
@@ -18,6 +19,7 @@ export const routes: RouteExt[] = [
       import('./modules/admin-menu/admin-menu.component').then((m) => m.AdminMenuComponent),
     displayName: 'Admin-Menu',
     showInNavList: true,
+    canActivate: [authenticatedGuard, adminGuard],
   },
   {
     path: 'recipes',
@@ -34,6 +36,7 @@ export const routes: RouteExt[] = [
       ),
     displayName: 'Træningsprogram',
     showInNavList: true,
+    canActivate: [authenticatedGuard],
   },
   {
     path: 'prices',
@@ -48,6 +51,62 @@ export const routes: RouteExt[] = [
       import('./modules/booking/components/booking.component').then((m) => m.BookingComponent),
     displayName: 'Bestil Tid',
     showInNavList: true,
+    canActivate: [authenticatedGuard],
+  },
+  {
+    path: 'booking/contract',
+    loadComponent: () =>
+      import('./modules/contracts/contract.component').then((m) => m.ContractComponent),
+    canActivate: [authenticatedGuard, verifiedEmailGuard],
+  },
+  {
+    path: 'booking/confirmation/:id',
+    loadComponent: () =>
+      import('./modules/booking/components/booking-detail.component').then(
+        (m) => m.BookingDetailComponent,
+      ),
+    canActivate: [authenticatedGuard],
+  },
+  {
+    path: 'profile/bookings',
+    loadComponent: () =>
+      import('./modules/account-management/account-management.component').then(
+        (m) => m.AccountManagementComponent,
+      ),
+    canActivate: [authenticatedGuard],
+  },
+  {
+    path: 'profile/bookings/:id',
+    loadComponent: () =>
+      import('./modules/booking/components/booking-detail.component').then(
+        (m) => m.BookingDetailComponent,
+      ),
+    canActivate: [authenticatedGuard],
+  },
+  {
+    path: 'profile/bookings/:id/reschedule',
+    loadComponent: () =>
+      import('./modules/account-management/account-management.component').then(
+        (m) => m.AccountManagementComponent,
+      ),
+    canActivate: [authenticatedGuard],
+  },
+  {
+    path: 'booking/guardian/:token',
+    loadComponent: () =>
+      import('./modules/contracts/contract.component').then((m) => m.ContractComponent),
+  },
+  {
+    path: 'profile/contracts',
+    loadComponent: () =>
+      import('./modules/contracts/contract.component').then((m) => m.ContractComponent),
+    canActivate: [authenticatedGuard],
+  },
+  {
+    path: 'profile/contracts/:id',
+    loadComponent: () =>
+      import('./modules/contracts/contract.component').then((m) => m.ContractComponent),
+    canActivate: [authenticatedGuard],
   },
   {
     path: 'signup',
@@ -71,6 +130,7 @@ export const routes: RouteExt[] = [
       ),
     displayName: 'account-management',
     showInNavList: false,
+    canActivate: [authenticatedGuard],
   },
   {
     path: 'create-review',

@@ -2,6 +2,132 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.admin == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    match /users/{uid} {
+      allow get: if isOwner(uid) || isAdmin();
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    match /services/{serviceId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /bookings/{bookingId} {
+      allow read: if isAdmin() || isOwner(resource.data.uid);
+      allow write: if false;
+    }
+
+    match /bookingReservations/{reservationId} {
+      allow read: if isAdmin() || isOwner(resource.data.customerId);
+      allow write: if false;
+    }
+
+    match /bookingEvents/{eventId} {
+      allow read: if isAdmin() || isOwner(resource.data.customerId);
+      allow write: if false;
+    }
+
+    match /trainingPrograms/{programId} {
+      allow read: if isAdmin()
+        || isOwner(resource.data.customerId)
+        || isOwner(resource.data.assignedToUid);
+      allow write: if false;
+    }
+
+    match /sessionCredits/{creditId} {
+      allow read: if isAdmin() || isOwner(resource.data.customerId);
+      allow write: if false;
+    }
+
+    match /contracts/{contractId} {
+      allow read: if isAdmin() || isOwner(resource.data.customerId);
+      allow write: if false;
+    }
+
+    match /contractTemplates/{templateId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /contractSignatures/{signatureId} {
+      allow read: if isAdmin() || isOwner(resource.data.customerId);
+      allow write: if false;
+    }
+
+    match /contractInvitations/{invitationId} {
+      allow read: if isAdmin() || isOwner(resource.data.customerId);
+      allow write: if false;
+    }
+
+    match /contractEvents/{eventId} {
+      allow read: if isAdmin() || isOwner(resource.data.customerId);
+      allow write: if false;
+    }
+
+    match /consents/{consentId} {
+      allow read: if isAdmin() || isOwner(resource.data.customerId);
+      allow write: if false;
+    }
+
+    match /payments/{paymentId} {
+      allow read: if isAdmin() || isOwner(resource.data.customerId);
+      allow write: if false;
+    }
+
+    match /fees/{feeId} {
+      allow read: if isAdmin() || isOwner(resource.data.customerId);
+      allow write: if false;
+    }
+
+    match /refundRequests/{refundId} {
+      allow read: if isAdmin() || isOwner(resource.data.customerId);
+      allow write: if false;
+    }
+
+    match /programExtensions/{extensionId} {
+      allow read: if isAdmin() || isOwner(resource.data.customerId);
+      allow write: if false;
+    }
+
+    match /availability/{document=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /blockedPeriods/{periodId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /calendarEvents/{eventId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /notifications/{notificationId} {
+      allow read: if isAdmin() || isOwner(resource.data.customerId);
+      allow write: if false;
+    }
+
+    match /healthRecords/{recordId} {
+      allow read, write: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

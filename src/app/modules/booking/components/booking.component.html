@@ -1,5 +1,25 @@
 <div class="form-container">
   <app-booking-header></app-booking-header>
+  @if (confirmedBooking(); as booking) {
+    <section class="booking-confirmation" aria-labelledby="confirmation-heading">
+      <h2 #confirmationHeading id="confirmation-heading" tabindex="-1">Din booking er bekræftet!</h2>
+      <p>Bookingreference: {{ booking.id }}</p>
+      <p>{{ booking.service }} · {{ booking.date }} · {{ booking.timePeriod.start.hour }}:{{ booking.timePeriod.start.minute }}–{{ booking.timePeriod.end.hour }}:{{ booking.timePeriod.end.minute }}</p>
+      @if (navigationError()) {
+        <p role="alert">{{ navigationError() }}</p>
+      }
+      <a [routerLink]="['/profile/bookings', booking.id]">Se min booking</a>
+      <a routerLink="/">Tilbage til forsiden</a>
+    </section>
+  } @else if (bookingOutcomeUnknown()) {
+    <section class="booking-confirmation" aria-labelledby="unknown-outcome-heading">
+      <h2 #unknownOutcomeHeading id="unknown-outcome-heading" tabindex="-1">
+        Bookingens status er ukendt
+      </h2>
+      <p>Kontrollér dine bookinger, før du prøver igen, så du undgår en dobbeltbooking.</p>
+      <a routerLink="/account-management" fragment="bookings-section">Se mine bookinger</a>
+    </section>
+  } @else {
   <form [formGroup]="formGroup" (submit)="onSubmit($event)">
     <app-booking-service-step
       [services]="serviceFormComponents()"
@@ -37,4 +57,5 @@
       ></app-booking-schedule-step>
     }
   </form>
+  }
 </div>

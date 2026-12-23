@@ -21,8 +21,8 @@
         </div>
 
         <div class="form-element full">
-          <label for="age">Alder</label>
-          <input id="age" name="age" type="number" min="1" max="120" [formControl]="ageControl" />
+          <label for="dateOfBirth">Fødselsdato</label>
+          <input id="dateOfBirth" name="dateOfBirth" type="date" [formControl]="dateOfBirthControl" />
         </div>
 
         <div class="form-group">
@@ -98,6 +98,8 @@
               </div>
             </div>
 
+            <a [routerLink]="['/profile/bookings', booking.id]">Se booking</a>
+
             <div class="reschedule-panel">
               <div class="reschedule-row">
                 <label class="reschedule-label" [for]="'reschedule-date-' + booking.id"
@@ -128,7 +130,7 @@
 
               <button class="reschedule-button" type="button" [disabled]="!!pendingBookingRequests()[booking.id]" (click)="sendRescheduleMail(booking)">
                 @if (pendingBookingRequests()[booking.id] === 'reschedule') { <span class="action-spinner" aria-hidden="true"></span> }
-                {{ pendingBookingRequests()[booking.id] === 'reschedule' ? 'Sender…' : 'Foreslå omlægning' }}
+                {{ pendingBookingRequests()[booking.id] === 'reschedule' ? 'Ombooker…' : 'Ombook booking' }}
               </button>
 
               <button
@@ -138,7 +140,7 @@
                 (click)="sendCancellationMail(booking)"
               >
                 @if (pendingBookingRequests()[booking.id] === 'cancel') { <span class="action-spinner" aria-hidden="true"></span> }
-                {{ pendingBookingRequests()[booking.id] === 'cancel' ? 'Sender…' : 'Anmod om aflysning' }}
+                {{ pendingBookingRequests()[booking.id] === 'cancel' ? 'Kontrollerer…' : 'Aflys booking' }}
               </button>
               @if (pendingBookingRequests()[booking.id]) { <p class="loading-description" role="status">Sender din forespørgsel…</p> }
             </div>
@@ -151,6 +153,40 @@
         </div>
       }
     </div>
+  </section>
+
+  <section class="account-section" aria-labelledby="booking-history-title">
+    <h1 id="booking-history-title">Tidligere og aflyste bookinger</h1>
+    <h2>Tidligere</h2>
+    @for (booking of previousBookings(); track booking.id) {
+      <article>
+        <strong>{{ booking.service }}</strong>
+        <span>{{ formatBookingDate(booking.date) }}</span>
+        <a [routerLink]="['/profile/bookings', booking.id]">Se booking</a>
+      </article>
+    } @empty {
+      <p>Ingen tidligere bookinger.</p>
+    }
+    <h2>Aflyste</h2>
+    @for (booking of cancelledBookings(); track booking.id) {
+      <article>
+        <strong>{{ booking.service }}</strong>
+        <span>{{ formatBookingDate(booking.date) }}</span>
+        <a [routerLink]="['/profile/bookings', booking.id]">Se booking</a>
+      </article>
+    } @empty {
+      <p>Ingen aflyste bookinger.</p>
+    }
+    @if (pendingBookings().length) {
+      <h2>Afventer nødvendig handling</h2>
+      @for (booking of pendingBookings(); track booking.id) {
+        <article>
+          <strong>{{ booking.service }}</strong>
+          <span>{{ booking.status }}</span>
+          <a [routerLink]="['/profile/bookings', booking.id]">Se booking</a>
+        </article>
+      }
+    }
   </section>
 
   @if (isOwner()) {

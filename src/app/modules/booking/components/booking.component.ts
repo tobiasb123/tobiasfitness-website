@@ -2,18 +2,20 @@ import {
   Component,
   ChangeDetectionStrategy,
   effect,
+  ElementRef,
   inject,
   OnDestroy,
   OnInit,
   signal,
+  viewChild,
   WritableSignal,
 } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { RouterModule } from '@angular/router';
+import { Router, RouterModule } from '@angular/router';
 import { UserProfile } from '@models/auth/interfaces';
 import { DEFAULT_BLOCKED_DAYS } from '@models/booking/booking-availability';
 import { BOOKING_TIME_OPTIONS } from '@models/booking/booking-time-options';
-import { BookedSlot, BookingBase, BookingDateBlock, Service, TimePeriod } from '@models/booking/interfaces';
+import { BookedSlot, Booking, BookingBase, BookingDateBlock, Service, TimePeriod } from '@models/booking/interfaces';
 import {
   isSpecialMeetingService,
   SPECIAL_MEETING_DESCRIPTION_MAX_LENGTH,
@@ -22,7 +24,10 @@ import {
 import { AuthFunctionsService } from '@modules/auth';
 import { Subscription } from 'rxjs';
 import { ToastService } from '../../core/services/toast/toast.service';
-import { BookingFunctionsService } from '../services/booking-functions/booking-functions.service';
+import {
+  BookingCreationResult,
+  BookingFunctionsService,
+} from '../services/booking-functions/booking-functions.service';
 import { BookingFacade } from '../store/booking.facade';
 import { ServicesFacade } from '../store/services.facade';
 import { BookingHeaderComponent } from './booking-header/booking-header.component';
@@ -48,6 +53,7 @@ export class BookingComponent implements OnInit, OnDestroy {
   private subs: Subscription[] = [];
   private authFunctions = inject(AuthFunctionsService);
   private toast = inject(ToastService);
+  private router = inject(Router);
   private bookingFunctions = inject(BookingFunctionsService);
   private bookingFacade = inject(BookingFacade);
   private servicesFacade = inject(ServicesFacade);
@@ -89,6 +95,15 @@ export class BookingComponent implements OnInit, OnDestroy {
   scheduleLoading = signal(false);
   scheduleError = signal('');
   isBooking = signal(false);
+  confirmedBooking = signal<Booking | null>(null);
+  bookingOutcomeUnknown = signal(false);
+  navigationError = signal('');
+  private readonly confirmationHeading = viewChild<ElementRef<HTMLHeadingElement>>('confirmationHeading');
+  private readonly unknownOutcomeHeading = viewChild<ElementRef<HTMLHeadingElement>>('unknownOutcomeHeading');
+  private readonly focusConfirmation = effect(() => {
+    this.confirmationHeading()?.nativeElement.focus();
+    this.unknownOutcomeHeading()?.nativeElement.focus();
+  });
 
   async ngOnInit(): Promise<void> {
     this.scrollToTop();
@@ -149,7 +164,7 @@ export class BookingComponent implements OnInit, OnDestroy {
   onSubmit(event: SubmitEvent) {
     event.preventDefault();
 
-    if (this.isBooking()) {
+    if (this.isBooking() || this.confirmedBooking() || this.bookingOutcomeUnknown()) {
       return;
     }
 
@@ -210,22 +225,68 @@ export class BookingComponent implements OnInit, OnDestroy {
     };
 
     this.isBooking.set(true);
+    let reservationId: string | null = null;
     this.bookingFunctions
-      .newBooking(newBooking)
-      .then((booking) => {
-        this.bookingFacade.newBooking(booking);
-        this.toast.open('Din booking er registreret', 'success');
-        this.bookedSlots.update((slots) => [
-          ...slots,
-          { date: booking.date, timePeriod: booking.timePeriod },
-        ]);
+      .reserveBookingSlot(newBooking.date, newBooking.timePeriod)
+      .then(async (reservation) => {
+        reservationId = reservation.id;
+        return this.bookingFunctions.newBooking({
+          ...newBooking,
+          reservationId: reservation.id,
+        });
       })
-      .catch((error: unknown) => {
+      .then((booking) => this.showBookingConfirmation(booking), async (error: unknown) => {
+        if (reservationId) {
+          try {
+            await this.bookingFunctions.releaseBookingReservation(reservationId);
+          } catch (releaseError) {
+            console.error('Reservationen kunne ikke frigives', releaseError);
+            try {
+              const bookings = await this.bookingFunctions.getBookings();
+              const saved = bookings.find((item) =>
+                item.reservationId === reservationId && item.status === 'confirmed');
+              if (saved) {
+                this.showBookingConfirmation({
+                  ...saved,
+                  notificationWarning: 'Din booking er registreret. Kontrollér din e-mail for en bekræftelse.',
+                });
+                return;
+              }
+            } catch (lookupError) {
+              console.error('Bookingstatus kunne ikke hentes', lookupError);
+            }
+            this.bookingOutcomeUnknown.set(true);
+            this.toast.open('Bookingens status er ukendt. Kontrollér din konto, før du prøver igen.', 'warning');
+            return;
+          }
+        }
         this.toast.open(error instanceof Error && error.message ? error.message : 'Bookingen kunne ikke gennemføres. Prøv igen.', 'error');
       })
       .finally(() => {
         this.isBooking.set(false);
       });
+  }
+
+  private showBookingConfirmation(booking: BookingCreationResult): void {
+    this.confirmedBooking.set(booking);
+    this.bookingFacade.newBooking(booking);
+    if (booking.notificationWarning) {
+      this.toast.open(booking.notificationWarning, 'warning');
+    } else {
+      this.toast.open('Din booking er registreret', 'success');
+    }
+    void this.openConfirmation(booking.id);
+  }
+
+  private async openConfirmation(id: string): Promise<void> {
+    try {
+      if (await this.router.navigate(['/booking/confirmation', id])) {
+        return;
+      }
+    } catch (error) {
+      console.error('Bekræftelsessiden kunne ikke åbnes', error);
+    }
+    this.navigationError.set('Bekræftelsessiden kunne ikke åbnes. Se din booking via din konto.');
   }
 
   formatTime(hour: number, minute: number): string {

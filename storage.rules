@@ -74,6 +74,14 @@ service firebase.storage {
       allow delete: if isOwnerAdmin() && request.auth.uid == uid;
     }
 
+    match /contracts/{allFiles=**} {
+      allow read, write: if false;
+    }
+
+    match /health-records/{allFiles=**} {
+      allow read, write: if false;
+    }
+
     match /recipes/pending/{uploadIntentId}/{fileName} {
       allow read: if false;
       allow write: if isSignedIn()

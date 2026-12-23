@@ -31,7 +31,7 @@ describe('SignupComponent', () => {
     fixture.componentInstance.formGroup.setValue({
       firstname: 'First',
       lastname: 'Last',
-      age: 30,
+      dateOfBirth: '1996-01-15',
       phonenumber: '12345678',
       street: 'Street',
       postalCode: 1234,

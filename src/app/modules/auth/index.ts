@@ -6,3 +6,6 @@ export { AuthFacade } from './store/auth.facade';
 export { logoutReducer } from './store/auth.reducer';
 export { AUTH_STATE } from './tokens/auth-state.token';
 export { AuthState } from './types/auth-state.type';
+export { authenticatedGuard } from './guards/authenticated.guard';
+export { adminGuard } from './guards/admin.guard';
+export { verifiedEmailGuard } from './guards/verified-email.guard';

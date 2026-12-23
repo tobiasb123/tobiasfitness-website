@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter, Router } from '@angular/router';
 import { UserProfile } from '@models/auth/interfaces';
 import { AuthFunctionsService } from '@modules/auth';
 import { of } from 'rxjs';
@@ -41,21 +42,35 @@ describe('BookingComponent booking availability', () => {
         uid: profile.uid,
         date: '2026-12-01',
         timePeriod: availability.timePeriods[0],
+        ...(failedRequest === 'availability' ? {
+          notificationWarning: 'Din booking er registreret, men en bookingmail kunne ikke sendes.',
+        } : {}),
       };
       let resolveBooking: (value: typeof savedBooking) => void;
       const pendingBooking = new Promise<typeof savedBooking>((resolve) => {
         resolveBooking = resolve;
       });
       const newBooking = vi.fn().mockReturnValue(pendingBooking);
+      const reserveBookingSlot = vi.fn().mockResolvedValue({
+        id: 'reservation-1',
+        expiresAt: '2026-12-01T10:15:00.000Z',
+      });
       const bookingFacade = { newBooking: vi.fn() };
       const toast = { open: vi.fn() };
       await TestBed.configureTestingModule({
         imports: [BookingComponent],
         providers: [
+          provideRouter([]),
           { provide: AuthFunctionsService, useValue: { currentUserProfile: signal(profile) } },
           {
             provide: BookingFunctionsService,
-            useValue: { getBookingAvailability, getBookedSlots, newBooking },
+            useValue: {
+              getBookingAvailability,
+              getBookedSlots,
+              reserveBookingSlot,
+              releaseBookingReservation: vi.fn().mockResolvedValue({ id: 'reservation-1', success: true }),
+              newBooking,
+            },
           },
           { provide: BookingFacade, useValue: bookingFacade },
           {
@@ -70,6 +85,14 @@ describe('BookingComponent booking availability', () => {
         ],
       }).compileComponents();
       const fixture = TestBed.createComponent(BookingComponent);
+      document.body.appendChild(fixture.nativeElement);
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate');
+      if (failedRequest === 'availability') {
+        navigate.mockResolvedValue(false);
+      } else {
+        navigate.mockRejectedValue(new Error('Navigation failed'));
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+      }
       fixture.detectChanges();
       const component = fixture.componentInstance;
       await vi.waitFor(() =>
@@ -106,7 +129,7 @@ describe('BookingComponent booking availability', () => {
       component.onSubmit(new Event('submit') as SubmitEvent);
       component.onSubmit(new Event('submit') as SubmitEvent);
       fixture.detectChanges();
-      expect(newBooking).toHaveBeenCalledOnce();
+      await vi.waitFor(() => expect(newBooking).toHaveBeenCalledOnce());
       expect(fixture.nativeElement.querySelector('#submit-button').disabled).toBe(true);
       expect(fixture.nativeElement.querySelector('[role="status"]').textContent).toContain(
         'Booker',
@@ -122,8 +145,27 @@ describe('BookingComponent booking availability', () => {
         }),
       );
       expect(bookingFacade.newBooking).toHaveBeenCalledOnce();
-      expect(toast.open).toHaveBeenCalledWith('Din booking er registreret', 'success');
+      expect(toast.open).toHaveBeenCalledWith(
+        failedRequest === 'availability'
+          ? 'Din booking er registreret, men en bookingmail kunne ikke sendes.'
+          : 'Din booking er registreret',
+        failedRequest === 'availability' ? 'warning' : 'success',
+      );
+      await vi.waitFor(() => expect(component.navigationError()).not.toBe(''));
+      fixture.detectChanges();
+      expect(navigate).toHaveBeenCalledWith(['/booking/confirmation', 'booking-1']);
+      expect(fixture.nativeElement.querySelector('form')).toBeNull();
+      expect(fixture.nativeElement.querySelector('#confirmation-heading').textContent).toContain(
+        'Din booking er bekræftet!',
+      );
+      expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).toContain(
+        'Bekræftelsessiden kunne ikke åbnes',
+      );
+      expect(document.activeElement).toBe(fixture.nativeElement.querySelector('#confirmation-heading'));
+      component.onSubmit(new Event('submit') as SubmitEvent);
+      expect(newBooking).toHaveBeenCalledOnce();
       fixture.destroy();
+      fixture.nativeElement.remove();
       vi.restoreAllMocks();
     },
   );
@@ -136,16 +178,23 @@ describe('BookingComponent booking availability', () => {
       date: '2027-01-05',
       timePeriod: availability.timePeriods[0],
     });
+    const reserveBookingSlot = vi.fn().mockResolvedValue({
+      id: 'reservation-2',
+      expiresAt: '2027-01-05T10:15:00.000Z',
+    });
     const bookingFacade = { newBooking: vi.fn() };
     await TestBed.configureTestingModule({
       imports: [BookingComponent],
       providers: [
+        provideRouter([]),
         { provide: AuthFunctionsService, useValue: { currentUserProfile: signal(profile) } },
         {
           provide: BookingFunctionsService,
           useValue: {
             getBookingAvailability: vi.fn().mockResolvedValue(availability),
             getBookedSlots: vi.fn().mockResolvedValue([]),
+            reserveBookingSlot,
+            releaseBookingReservation: vi.fn().mockResolvedValue({ id: 'reservation-2', success: true }),
             newBooking,
           },
         },
@@ -162,6 +211,7 @@ describe('BookingComponent booking availability', () => {
       ],
     }).compileComponents();
     const fixture = TestBed.createComponent(BookingComponent);
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     fixture.detectChanges();
     const component = fixture.componentInstance;
     await vi.waitFor(() => expect(component.scheduleLoading()).toBe(false));
@@ -197,4 +247,126 @@ describe('BookingComponent booking availability', () => {
     fixture.destroy();
     vi.restoreAllMocks();
   });
+
+  it('keeps the form open and releases the reservation if booking fails', async () => {
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    const releaseBookingReservation = vi.fn().mockResolvedValue({ id: 'reservation-3', success: true });
+    const toast = { open: vi.fn() };
+    await TestBed.configureTestingModule({
+      imports: [BookingComponent],
+      providers: [
+        provideRouter([]),
+        { provide: AuthFunctionsService, useValue: { currentUserProfile: signal(profile) } },
+        {
+          provide: BookingFunctionsService,
+          useValue: {
+            getBookingAvailability: vi.fn().mockResolvedValue(availability),
+            getBookedSlots: vi.fn().mockResolvedValue([]),
+            reserveBookingSlot: vi.fn().mockResolvedValue({ id: 'reservation-3' }),
+            releaseBookingReservation,
+            newBooking: vi.fn().mockRejectedValue(new Error('Booking fejlede')),
+          },
+        },
+        { provide: BookingFacade, useValue: { newBooking: vi.fn() } },
+        {
+          provide: ServicesFacade,
+          useValue: {
+            getServices: () => of([]),
+            isLoadingServices: () => of(false),
+            getLoadingServicesError: () => of(''),
+          },
+        },
+        { provide: ToastService, useValue: toast },
+      ],
+    }).compileComponents();
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate');
+    const fixture = TestBed.createComponent(BookingComponent);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    await vi.waitFor(() => expect(component.scheduleLoading()).toBe(false));
+    component.serviceControl.setValue('Training');
+    component.dateControl.setValue('2027-01-05');
+    component.timeControl.setValue('09:00 - 10:00');
+    component.onSubmit(new Event('submit') as SubmitEvent);
+    await vi.waitFor(() => expect(toast.open).toHaveBeenCalledWith('Booking fejlede', 'error'));
+    fixture.detectChanges();
+    expect(releaseBookingReservation).toHaveBeenCalledWith('reservation-3');
+    expect(navigate).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.querySelector('form')).not.toBeNull();
+    expect(component.confirmedBooking()).toBeNull();
+    fixture.destroy();
+    vi.restoreAllMocks();
+  });
+
+  it.each([true, false])(
+    'avoids a second booking when release fails and the saved booking is found: %s',
+    async (found) => {
+      vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const saved = {
+        id: 'booking-4', uid: profile.uid, date: '2027-01-05',
+        timePeriod: availability.timePeriods[0], reservationId: 'reservation-4', status: 'confirmed',
+      };
+      const newBooking = vi.fn().mockRejectedValue(new Error('Network failed'));
+      const toast = { open: vi.fn() };
+      const bookingFacade = { newBooking: vi.fn() };
+      const getBookings = found
+        ? vi.fn().mockResolvedValue([saved])
+        : vi.fn().mockRejectedValue(new Error('Offline'));
+      await TestBed.configureTestingModule({
+        imports: [BookingComponent],
+        providers: [
+          provideRouter([]),
+          { provide: AuthFunctionsService, useValue: { currentUserProfile: signal(profile) } },
+          {
+            provide: BookingFunctionsService,
+            useValue: {
+              getBookingAvailability: vi.fn().mockResolvedValue(availability),
+              getBookedSlots: vi.fn().mockResolvedValue([]),
+              getBookings,
+              reserveBookingSlot: vi.fn().mockResolvedValue({ id: 'reservation-4' }),
+              releaseBookingReservation: vi.fn().mockRejectedValue(new Error('Release failed')),
+              newBooking,
+            },
+          },
+          { provide: BookingFacade, useValue: bookingFacade },
+          {
+            provide: ServicesFacade,
+            useValue: {
+              getServices: () => of([]),
+              isLoadingServices: () => of(false),
+              getLoadingServicesError: () => of(''),
+            },
+          },
+          { provide: ToastService, useValue: toast },
+        ],
+      }).compileComponents();
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      const fixture = TestBed.createComponent(BookingComponent);
+      fixture.detectChanges();
+      const component = fixture.componentInstance;
+      await vi.waitFor(() => expect(component.scheduleLoading()).toBe(false));
+      component.serviceControl.setValue('Training');
+      component.dateControl.setValue('2027-01-05');
+      component.timeControl.setValue('09:00 - 10:00');
+      component.onSubmit(new Event('submit') as SubmitEvent);
+      await vi.waitFor(() => expect(component.isBooking()).toBe(false));
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('form')).toBeNull();
+      if (found) {
+        expect(bookingFacade.newBooking).toHaveBeenCalledWith(
+          expect.objectContaining({ id: saved.id }),
+        );
+        expect(navigate).toHaveBeenCalledWith(['/booking/confirmation', saved.id]);
+      } else {
+        expect(component.bookingOutcomeUnknown()).toBe(true);
+        expect(fixture.nativeElement.textContent).toContain('Bookingens status er ukendt');
+        expect(navigate).not.toHaveBeenCalled();
+      }
+      component.onSubmit(new Event('submit') as SubmitEvent);
+      expect(newBooking).toHaveBeenCalledOnce();
+      fixture.destroy();
+      vi.restoreAllMocks();
+    },
+  );
 });

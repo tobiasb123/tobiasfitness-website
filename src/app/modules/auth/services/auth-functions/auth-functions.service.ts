@@ -4,10 +4,12 @@ import { BaseProfile, UserProfile } from '@models/auth/interfaces';
 import { Address } from '@models/auth/interfaces/address.interface';
 import { getFirebaseError, ToastService } from '@modules/core';
 import { FirebaseService } from '@modules/firebase';
+import { FirebaseError } from 'firebase/app';
 import {
   browserLocalPersistence,
   browserSessionPersistence,
   createUserWithEmailAndPassword,
+  sendEmailVerification,
   sendPasswordResetEmail,
   setPersistence,
   signInWithEmailAndPassword,
@@ -63,18 +65,25 @@ export class AuthFunctionsService {
     password: string,
     firstName: string,
     lastName: string,
-    age: number,
+    dateOfBirth: string,
     phoneNumber: string,
     address: Address,
   ): Promise<UserProfile> {
     this.uninitialize();
 
+    const age = this.calculateAge(dateOfBirth);
+    if (!Number.isInteger(age) || age < 1 || age > 120) {
+      throw new FirebaseError('invalid-argument', 'Den valgte fødselsdato er ugyldig.');
+    }
+
     return await createUserWithEmailAndPassword(this.auth, email, password)
-      .then(async () => {
+      .then(async (credentials) => {
+        await sendEmailVerification(credentials.user);
         const profile: BaseProfile = {
           firstName: firstName,
           lastName: lastName,
-          age: age,
+          age,
+          dateOfBirth,
           phoneNumber: phoneNumber,
           address: address,
         };
@@ -92,6 +101,28 @@ export class AuthFunctionsService {
         this.initialize();
         throw getFirebaseError(error);
       });
+  }
+
+  private calculateAge(dateOfBirth: string): number {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth)) {
+      return 0;
+    }
+
+    const birthDate = new Date(`${dateOfBirth}T00:00:00Z`);
+    if (Number.isNaN(birthDate.getTime())) {
+      return 0;
+    }
+
+    const today = new Date();
+    let age = today.getUTCFullYear() - birthDate.getUTCFullYear();
+    const monthDifference = today.getUTCMonth() - birthDate.getUTCMonth();
+    if (
+      monthDifference < 0 ||
+      (monthDifference === 0 && today.getUTCDate() < birthDate.getUTCDate())
+    ) {
+      age--;
+    }
+    return age;
   }
 
   public async signIn(email: string, password: string, rememberMe: boolean): Promise<User> {

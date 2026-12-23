@@ -4,6 +4,69 @@ This project was generated using [Angular CLI](https://github.com/angular/angula
 
 ## Development server
 
+**Warning:** `npm start`/`ng serve` connects to the real Firebase project. Do not use
+real customer data while testing the unfinished booking and contract implementation; it is
+not ready for production.
+
+### Isolated local Firebase test
+
+The emulator configuration uses the synthetic project `demo-tbfitness`, separate local Auth,
+Firestore and Storage, and local Functions. It starts with an empty database; data disappears
+when the emulators stop. Use fictitious accounts and data only. Test emails are **not sent**:
+they are saved in the emulator's `emulator-mail` Firestore collection, visible in the Emulator
+UI. The collection can contain message contents, so do not enter sensitive information.
+
+Install Java 21 and the Firebase CLI, and install the project dependencies. The startup script
+creates `functions\.secret.local` if it is missing, containing this dummy value (never add a
+real API key):
+
+```text
+MAILGUN_API_KEY=local-placeholder-not-a-real-key
+```
+
+In the project directory, start the emulators in one PowerShell terminal:
+
+```powershell
+npm run emulators
+```
+
+Wait until all emulators are ready. In a second terminal, create one fictitious service and
+start the emulator frontend:
+
+```powershell
+npm run emulators:seed
+npm run start:func
+```
+
+Open `http://localhost:4200/` for the site and `http://127.0.0.1:4000/` for the Emulator
+UI. Create a fictitious account in the site; it exists only in local Auth. Restarting the
+emulators clears it and the test service, so run the seed command again after a restart.
+Stop each terminal with Ctrl+C. Changes to Functions require rebuilding and restarting the
+emulators. Do not use the Functions-only scripts for this workflow: the backend requires
+all three supporting emulators and the demo project.
+
+With the emulators running, `npm run emulators:test` checks local mail, emulator isolation,
+booking with and without a description, and reservation ownership and concurrent conflicts.
+It also checks access to guardian invitations.
+The Firestore emulator can close a transaction during concurrent schedule changes. The demo
+environment retries that specific error if it occurs in the transaction callback; commit failures
+and production transactions are never retried by this emulator-specific handling. A retry limit
+still applies, so contention can be reported as an error.
+If sending a booking notification fails, the booking remains saved and the customer is warned.
+The startup script also detects a Java runtime placed under `.firebase\local-java` if Java is
+not installed system-wide.
+
+The emulator setup does not validate the booking, contract, pricing or security rules for
+production. Some pages may use external assets; only use fictitious data. The updated booking
+endpoint requires a matching reservation; any eventual release must coordinate the frontend,
+Functions and Firestore indexes. These changes have not been deployed.
+
+Guardian invitations require the guardian to sign in with the invited, verified email address
+before the contract is displayed. After signing in or verifying the address, reopen the
+invitation link. Guardian signing and the contract implementation are still incomplete and
+must not be used for real agreements. The guardian-access change requires coordinated frontend
+and Functions deployment if it is eventually released.
+
 To start a local development server, run:
 
 ```bash

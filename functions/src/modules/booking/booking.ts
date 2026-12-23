@@ -6,15 +6,16 @@ import {
   CancelBookingRequest,
   RescheduleBookingRequest,
   Service,
+  TimePeriod,
 } from '@models/booking/interfaces';
-import { DocumentReference, getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';
 import {
   getBlockedDays,
   getDateBlocks,
   getTimePeriods as getTimePeriodsConfig,
 } from '../../shared/config/config.shared';
-import { isDateBlocked } from '../../../../models/booking/booking-availability';
+import { isDateBlocked, periodsOverlap } from '../../../../models/booking/booking-availability';
 import { createAdminEndpoint, createAuthEndpoint, createPublicEndpoint } from '../../shared/http';
 import { getUser } from '../auth/common/auth.common';
 import { escapeMailText, sendMail } from '../mail/common/mail.common';
@@ -23,7 +24,12 @@ import {
   SPECIAL_MEETING_DESCRIPTION_MAX_LENGTH,
 } from '../../../../models/booking/booking-service';
 import { commonGetBookings, commonGetServices } from './common/booking.common';
-import { createScheduledBooking } from './common/booking-schedule.common';
+import {
+  createScheduledBooking,
+  reservationOverlaps,
+  runScheduleTransaction,
+  validBookingSlot,
+} from './common/booking-schedule.common';
 import { createCalendarFeed } from './common/calendar-feed.common';
 import moment = require('moment-timezone');
 
@@ -31,9 +37,121 @@ const firestore = getFirestore();
 const bookingsCollection = firestore.collection('bookings');
 const servicesCollection = firestore.collection('services');
 
-export const getBookings = createAuthEndpoint(async (req, res) => {
-  const bookings = await commonGetBookings();
-  res.json(bookings);
+const parseReservationTime = (value: string): {hour: string; minute: string} => {
+  const [hour, minute] = value.split(':');
+  return {hour: String(hour).padStart(2, '0'), minute: String(minute).padStart(2, '0')};
+};
+
+const assertSelectableSlot = async (date: string, period: TimePeriod): Promise<void> => {
+  if (!validBookingSlot(date, period)) {
+    throw new HttpsError('invalid-argument', 'Dato eller tidsrum er ugyldigt');
+  }
+  const chosenDate = moment(date, 'YYYY-MM-DD', true);
+  if (chosenDate.isBefore(moment().startOf('day').add(2, 'days'))) {
+    throw new HttpsError('out-of-range', 'Du kan tidligst booke 2 dage efter nuværende dato');
+  }
+  const [timePeriods, blockedDays, dateBlocks] = await Promise.all([
+    getTimePeriodsConfig(), getBlockedDays(), getDateBlocks(),
+  ]);
+  if (!timePeriods.some((item) =>
+    item.start.hour === period.start.hour && item.start.minute === period.start.minute &&
+    item.end.hour === period.end.hour && item.end.minute === period.end.minute)) {
+    throw new HttpsError('invalid-argument', 'Det valgte tidsrum er ikke tilladt');
+  }
+  if (blockedDays.includes(chosenDate.day()) || isDateBlocked(date, period, dateBlocks)) {
+    throw new HttpsError('unavailable', 'Dette tidsrum er ikke tilgængeligt');
+  }
+};
+
+export const reserveBookingSlot = createAuthEndpoint(async (req, res, user) => {
+  const data = req.body as {date?: unknown; timePeriod?: unknown; durationMinutes?: unknown};
+  if (
+    !data ||
+    typeof data.date !== 'string' ||
+    !moment(data.date, 'YYYY-MM-DD', true).isValid() ||
+    !validBookingSlot(data.date, data.timePeriod as TimePeriod)
+  ) {
+    throw new HttpsError('invalid-argument', 'Dato eller tidsrum er ugyldigt');
+  }
+
+  const date = data.date;
+  const timePeriod = data.timePeriod as TimePeriod;
+  await assertSelectableSlot(date, timePeriod);
+  const reservationRef = firestore.collection('bookingReservations').doc();
+  const expiresAt = moment().add(15, 'minutes').toISOString() as string;
+  await runScheduleTransaction(async (transaction) => {
+    const lock = firestore.collection('booking-schedule-locks').doc(date);
+    await transaction.get(lock);
+    const bookingSnapshot = await transaction.get(bookingsCollection.where('date', '==', date));
+    const reservationSnapshot = await transaction.get(
+      firestore.collection('bookingReservations')
+        .where('date', '==', date)
+        .where('status', '==', 'active'),
+    );
+    const overlapsBooking = bookingSnapshot.docs.some((doc) => {
+      const booking = doc.data() as Booking;
+      return booking.status !== 'cancelled'
+        && booking.status !== 'expired'
+        && periodsOverlap(timePeriod, booking.timePeriod);
+    });
+    const now = moment();
+    const overlapsReservation = reservationSnapshot.docs.some((doc) =>
+      reservationOverlaps(doc.data(), timePeriod, now));
+    if (overlapsBooking || overlapsReservation) {
+      throw new HttpsError('already-exists', 'Dette tidsrum er ikke længere ledigt');
+    }
+    transaction.set(lock, {updatedAt: new Date()});
+    transaction.create(reservationRef, {
+      customerId: user.uid,
+      date,
+      startTime: `${timePeriod.start.hour}:${timePeriod.start.minute}`,
+      endTime: `${timePeriod.end.hour}:${timePeriod.end.minute}`,
+      status: 'active',
+      expiresAt,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+  });
+  res.json({
+    id: reservationRef.id,
+    expiresAt,
+  });
+});
+
+export const releaseBookingReservation = createAuthEndpoint(async (req, res, user) => {
+  const id = String((req.body as {id?: unknown})?.id ?? '').trim();
+  if (!id || id.includes('/')) {
+    throw new HttpsError('invalid-argument', 'Reservationens id er ugyldigt');
+  }
+  const ref = firestore.collection('bookingReservations').doc(id);
+  await runScheduleTransaction(async (transaction) => {
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists) {
+      throw new HttpsError('not-found', 'Reservationen blev ikke fundet');
+    }
+    if (snapshot.data()?.customerId !== user.uid) {
+      throw new HttpsError('permission-denied', 'Reservationen tilhører ikke denne bruger');
+    }
+    if (snapshot.data()?.status === 'released') {
+      return;
+    }
+    if (snapshot.data()?.status !== 'active') {
+      throw new HttpsError('failed-precondition', 'Reservationen kan ikke frigives');
+    }
+    transaction.update(ref, {
+      status: 'released',
+      updatedAt: new Date().toISOString(),
+    });
+  });
+  res.json({id, success: true});
+});
+
+export const getBookings = createAuthEndpoint(async (req, res, user) => {
+  const userProfile = await getUser(user.uid);
+  const snapshot = userProfile.admin
+    ? await bookingsCollection.get()
+    : await bookingsCollection.where('uid', '==', user.uid).get();
+  res.json(snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
 });
 
 export const getAvailability = createPublicEndpoint(async (req, res) => {
@@ -46,16 +164,41 @@ export const getAvailability = createPublicEndpoint(async (req, res) => {
 });
 
 export const getBookedSlots = createPublicEndpoint(async (req, res) => {
-  const bookings = await commonGetBookings();
+  const [bookings, reservationSnapshot] = await Promise.all([
+    commonGetBookings(),
+    firestore
+      .collection('bookingReservations')
+      .where('status', '==', 'active')
+      .get(),
+  ]);
   const today = moment().format('YYYY-MM-DD');
 
-  const slots: BookedSlot[] = bookings
+  const bookingSlots: BookedSlot[] = bookings
     .filter((booking) => booking.date && booking.date >= today)
+    .filter((booking) => booking.status !== 'cancelled' && booking.status !== 'expired')
     .map((booking) => ({
       date: booking.date,
       timePeriod: booking.timePeriod,
     }));
 
+  const now = moment();
+  const reservationSlots: BookedSlot[] = reservationSnapshot.docs
+    .map((doc) => doc.data())
+    .filter((reservation) => typeof reservation.date === 'string')
+    .filter((reservation) => reservation.date >= today)
+    .filter((reservation) => {
+      return typeof reservation.expiresAt === 'string'
+        && moment(reservation.expiresAt).isAfter(now);
+    })
+    .map((reservation) => ({
+      date: reservation.date as string,
+      timePeriod: {
+        start: parseReservationTime(reservation.startTime as string),
+        end: parseReservationTime(reservation.endTime as string),
+      },
+    }));
+
+  const slots = [...bookingSlots, ...reservationSlots];
   res.json(slots);
 });
 
@@ -86,6 +229,16 @@ export const getCalendarFeed = createPublicEndpoint(async (req, res) => {
 export const newBooking = createAuthEndpoint(async (req, res, user) => {
   const userProfile = await getUser(user.uid);
   const data = req.body as BookingBase;
+  if (!data || !validBookingSlot(data.date, data.timePeriod)) {
+    throw new HttpsError('invalid-argument', 'Dato eller tidsrum er ugyldigt');
+  }
+  if (typeof data.service !== 'string' || !data.service.trim()) {
+    throw new HttpsError('invalid-argument', 'Ydelsen er ugyldig');
+  }
+  if (!user.email || typeof userProfile.firstName !== 'string' ||
+      typeof userProfile.lastName !== 'string' || typeof userProfile.phoneNumber !== 'string') {
+    throw new HttpsError('failed-precondition', 'Kundens profil mangler kontaktoplysninger');
+  }
   const serviceDescription =
     typeof data.serviceDescription === 'string' ? data.serviceDescription.trim() : '';
   const isSpecialMeeting =
@@ -102,52 +255,24 @@ export const newBooking = createAuthEndpoint(async (req, res, user) => {
   }
   const bookingData: BookingBase = {
     ...data,
-    serviceDescription: isSpecialMeeting ? serviceDescription : undefined,
+    uid: user.uid,
+    firstName: userProfile.firstName,
+    lastName: userProfile.lastName,
+    email: user.email,
+    phoneNumber: userProfile.phoneNumber,
+    status: 'confirmed',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
   };
+  if (isSpecialMeeting) {
+    bookingData.serviceDescription = serviceDescription;
+  } else {
+    delete bookingData.serviceDescription;
+  }
   const descriptionHtml = serviceDescription
     ? `<p style="margin: 12px 0 0; font-size: 15px; white-space: pre-wrap;"><strong>Beskrivelse:</strong><br />${escapeMailText(serviceDescription)}</p>`
     : '';
-  const currentDate = moment();
-  const chosenDate = moment(data.date, 'YYYY-MM-DD', true);
-
-  if (!chosenDate.isValid()) {
-    throw new HttpsError('invalid-argument', 'Den valgte dato er ugyldig');
-  }
-  if (chosenDate.diff(currentDate, 'days') < 2) {
-    throw new HttpsError('out-of-range', 'Du kan tidligst booke 2 dage efter nuværende dato');
-  }
-
-  const chosenTimePeriod = data.timePeriod;
-  const timePeriods = await getTimePeriodsConfig();
-  const isPeriodValid = timePeriods.some((timePeriod) => {
-    return (
-      timePeriod.start.hour === chosenTimePeriod.start.hour &&
-      timePeriod.start.minute === chosenTimePeriod.start.minute &&
-      timePeriod.end.hour === chosenTimePeriod.end.hour &&
-      timePeriod.end.minute === chosenTimePeriod.end.minute
-    );
-  });
-
-  if (!isPeriodValid) {
-    throw new HttpsError('invalid-argument', 'Det valgte tidsrum er ikke tilladt');
-  }
-
-  const blockedDays = await getBlockedDays();
-  const chosenWeekDay = chosenDate.get('weekday');
-
-  if (blockedDays.includes(chosenWeekDay)) {
-    throw new HttpsError('unavailable', 'Den valgte dag er ikke tilladt');
-  }
-
-  const dateBlocks = await getDateBlocks();
-  if (isDateBlocked(data.date, chosenTimePeriod, dateBlocks)) {
-    throw new HttpsError('unavailable', 'Dette tidsrum er ikke tilgængeligt');
-  }
-
-  const abortBooking = async (booking: DocumentReference): Promise<void> => {
-    await booking.delete();
-    throw new HttpsError('aborted', 'Der skete en fejl. Din booking blev ikke oprettet');
-  };
+  await assertSelectableSlot(data.date, data.timePeriod);
 
   const bookingDate = moment(data.date).format('DD-MM-YYYY');
   const bookingStartHour = String(data.timePeriod.start.hour).padStart(2, '0');
@@ -158,22 +283,30 @@ export const newBooking = createAuthEndpoint(async (req, res, user) => {
   const accountManagementUrl =
     'https://tbfitness.dk/account-management#bookings-section';
 
-  const bookingDoc = await createScheduledBooking(bookingData);
-  const booking = await Promise.resolve(bookingDoc)
-    .then(async (bookingDoc) => {
-      return sendMail(
-        data.email,
+  const reservationId = typeof data.reservationId === 'string' ? data.reservationId.trim() : '';
+  if (!reservationId || reservationId.includes('/')) {
+    throw new HttpsError('invalid-argument', 'En gyldig reservation er påkrævet');
+  }
+
+  const bookingDoc = await createScheduledBooking(bookingData, {
+    id: reservationId,
+    customerId: user.uid,
+  });
+  let notificationWarning: string | undefined;
+  try {
+    await sendMail(
+        bookingData.email,
         'Bekræftelse af Booking',
         `<div style="font-family: Arial, sans-serif; background-color: #f5f7fb; padding: 24px;">
           <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);">
             <div style="background-color: #0f172a; padding: 24px 32px; color: #ffffff;">
               <h2 style="margin: 0 0 8px; font-size: 24px;">Booking bekræftet</h2>
-              <p style="margin: 0; font-size: 15px; color: #cbd5e1;">Hej ${data.firstName} ${data.lastName}</p>
+              <p style="margin: 0; font-size: 15px; color: #cbd5e1;">Hej ${escapeMailText(bookingData.firstName)} ${escapeMailText(bookingData.lastName)}</p>
             </div>
             <div style="padding: 32px; color: #1f2937;">
               <p style="margin: 0 0 16px; font-size: 16px;">Din booking er nu oprettet og er klar til at blive fulgt op.</p>
               <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid #2563eb; border-radius: 8px; padding: 16px 20px; margin-bottom: 20px;">
-                <p style="margin: 0 0 8px; font-size: 15px;"><strong>Navn:</strong> ${data.firstName} ${data.lastName}</p>
+                <p style="margin: 0 0 8px; font-size: 15px;"><strong>Navn:</strong> ${escapeMailText(bookingData.firstName)} ${escapeMailText(bookingData.lastName)}</p>
                 <p style="margin: 0 0 8px; font-size: 15px;"><strong>Dato:</strong> ${bookingDate}</p>
                 <p style="margin: 0; font-size: 15px;"><strong>Tid:</strong> ${bookingTime}</p>
                 ${descriptionHtml}
@@ -191,9 +324,8 @@ export const newBooking = createAuthEndpoint(async (req, res, user) => {
             </div>
           </div>
         </div>`,
-      )
-        .then(async () => {
-          return sendMail(
+    );
+    await sendMail(
             'pt@tbfitness.dk',
             'Booking',
             `<div style="font-family: Arial, sans-serif; background-color: #f5f7fb; padding: 24px;">
@@ -205,10 +337,10 @@ export const newBooking = createAuthEndpoint(async (req, res, user) => {
                 <div style="padding: 32px; color: #1f2937;">
                   <p style="margin: 0 0 16px; font-size: 16px;">Her er detaljerne for den nye booking.</p>
                   <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid #2563eb; border-radius: 8px; padding: 16px 20px; margin-bottom: 20px;">
-                    <p style="margin: 0 0 8px; font-size: 15px;"><strong>Navn:</strong> ${userProfile.firstName} ${userProfile.lastName}</p>
+                    <p style="margin: 0 0 8px; font-size: 15px;"><strong>Navn:</strong> ${escapeMailText(bookingData.firstName)} ${escapeMailText(bookingData.lastName)}</p>
                     <p style="margin: 0 0 8px; font-size: 15px;"><strong>Dato:</strong> ${bookingDate}</p>
                     <p style="margin: 0 0 8px; font-size: 15px;"><strong>Tid:</strong> ${bookingTime}</p>
-                    <p style="margin: 0; font-size: 15px;"><strong>Service:</strong> ${data.service}</p>
+                    <p style="margin: 0; font-size: 15px;"><strong>Service:</strong> ${escapeMailText(bookingData.service)}</p>
                     ${descriptionHtml}
                   </div>
                   <p style="margin: 0 0 8px; font-size: 14px; color: #475569;">Hvis kunden ønsker at aflyse eller ændre booking, skal de sende en mail til <a href="mailto:pt@tbfitness.dk" style="color: #2563eb; text-decoration: none;">pt@tbfitness.dk</a>.</p>
@@ -219,27 +351,13 @@ export const newBooking = createAuthEndpoint(async (req, res, user) => {
                 </div>
               </div>
             </div>`,
-          )
-            .then(async () => {
-              const bookingSnap = await bookingDoc.get();
-              return <Booking>{
-                ...bookingSnap.data(),
-                id: bookingDoc.id,
-              };
-            })
-            .catch(async () => {
-              await abortBooking(bookingDoc);
-            });
-        })
-        .catch(async () => {
-          await abortBooking(bookingDoc);
-        });
-    })
-    .catch(() => {
-      throw new HttpsError('aborted', 'Der skete en fejl. Din booking blev ikke oprettet');
-    });
+    );
+  } catch (error) {
+    console.error('Booking blev oprettet, men en bookingmail kunne ikke sendes', error);
+    notificationWarning = 'Din booking er registreret, men en bookingmail kunne ikke sendes.';
+  }
 
-  res.json(booking);
+  res.json({ ...bookingData, id: bookingDoc.id, ...(notificationWarning ? { notificationWarning } : {}) });
 });
 
 export const getServices = createPublicEndpoint(async (req, res) => {
@@ -394,6 +512,231 @@ export const deleteService = createAdminEndpoint(async (req, res) => {
   }
 
   res.json({ id });
+});
+
+const parseServicePriceOre = (booking: Booking): number => {
+  if (typeof booking.snapshot?.priceOre === 'number') {
+    return booking.snapshot.priceOre;
+  }
+  return 0;
+};
+
+const parseBookingStart = (booking: Booking): moment.Moment => {
+  const hour = Number(booking.timePeriod.start.hour);
+  const minute = Number(booking.timePeriod.start.minute);
+  return moment.tz(`${booking.date} ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`, 'YYYY-MM-DD HH:mm', 'Europe/Copenhagen');
+};
+
+export const calculateCancellationFee = createAuthEndpoint(async (req, res, user) => {
+  const bookingId = String((req.body as { bookingId?: unknown })?.bookingId ?? '').trim();
+  if (!bookingId || bookingId.includes('/')) {
+    throw new HttpsError('invalid-argument', 'Bookingens id er ugyldigt');
+  }
+  const snapshot = await bookingsCollection.doc(bookingId).get();
+  if (!snapshot.exists) {
+    throw new HttpsError('not-found', 'Booking findes ikke');
+  }
+  const booking = { ...snapshot.data(), id: snapshot.id } as Booking;
+  if (booking.uid !== user.uid) {
+    throw new HttpsError('permission-denied', 'Du har ikke adgang til denne booking');
+  }
+  const hoursUntilStart = parseBookingStart(booking).diff(moment(), 'hours', true);
+  const feeOre = hoursUntilStart >= 0 && hoursUntilStart < 24
+    ? Math.round(parseServicePriceOre(booking) * 0.5)
+    : 0;
+  res.json({ feeOre, hoursUntilStart, thresholdHours: 24 });
+});
+
+export const cancelBooking = createAuthEndpoint(async (req, res, user) => {
+  const body = req.body as { bookingId?: unknown; confirmed?: unknown; idempotencyKey?: unknown };
+  const bookingId = typeof body.bookingId === 'string' ? body.bookingId.trim() : '';
+  if (!bookingId || bookingId.includes('/') || body.confirmed !== true) {
+    throw new HttpsError('invalid-argument', 'Aflysningen skal bekræftes');
+  }
+  const ref = bookingsCollection.doc(bookingId);
+  const result = await firestore.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists) {
+      throw new HttpsError('not-found', 'Booking findes ikke');
+    }
+    const booking = { ...snapshot.data(), id: snapshot.id } as Booking;
+    if (booking.uid !== user.uid) {
+      throw new HttpsError('permission-denied', 'Du har ikke adgang til denne booking');
+    }
+    if (!['pending', 'confirmed', 'awaiting_contract', 'awaiting_guardian'].includes(booking.status ?? 'confirmed')) {
+      throw new HttpsError('failed-precondition', 'Denne booking kan ikke aflyses');
+    }
+    const now = moment();
+    const start = parseBookingStart(booking);
+    const hoursUntilStart = start.diff(now, 'hours', true);
+    if (hoursUntilStart < 0) {
+      throw new HttpsError('failed-precondition', 'Tidligere bookinger kan ikke aflyses');
+    }
+    const feeOre = hoursUntilStart < 24 ? Math.round(parseServicePriceOre(booking) * 0.5) : 0;
+    const nowIso = now.toISOString();
+    transaction.update(ref, {
+      status: 'cancelled',
+      cancelledAt: nowIso,
+      cancellationFeeOre: feeOre,
+      updatedAt: nowIso,
+      rescheduleHistory: FieldValue.arrayUnion({
+        type: 'cancelled',
+        at: nowIso,
+        uid: user.uid,
+      }),
+    });
+    if (feeOre > 0 && booking.trainingProgramId) {
+      const feeRef = firestore.collection('fees').doc();
+      transaction.create(feeRef, {
+        customerId: user.uid,
+        bookingId,
+        trainingProgramId: booking.trainingProgramId,
+        type: 'cancellation',
+        originalSessionPriceOre: parseServicePriceOre(booking),
+        percentage: 50,
+        amountOre: feeOre,
+        reason: 'Aflysning mindre end 24 timer før træningen',
+        status: 'pending',
+        createdBy: user.uid,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+    }
+    transaction.create(firestore.collection('bookingEvents').doc(), {
+      bookingId,
+      customerId: user.uid,
+      type: 'cancelled',
+      at: nowIso,
+      feeOre,
+      uid: user.uid,
+    });
+    return { feeOre, hoursUntilStart };
+  });
+
+  await sendMail(
+    (await getUser(user.uid)).email,
+    'Din booking er aflyst',
+    `<p>Din booking er aflyst. ${result.feeOre > 0
+      ? `Der er registreret et afbudsgebyr på ${(result.feeOre / 100).toLocaleString('da-DK')} kr.`
+      : 'Der opkræves ikke afbudsgebyr.'}</p>`,
+  ).catch((): undefined => undefined);
+  res.json({
+    id: bookingId,
+    status: 'cancelled',
+    feeOre: result.feeOre,
+  });
+});
+
+export const rescheduleBooking = createAuthEndpoint(async (req, res, user) => {
+  const body = req.body as {
+    bookingId?: unknown;
+    requestedDate?: unknown;
+    requestedTime?: unknown;
+    confirmed?: unknown;
+  };
+  const bookingId = typeof body.bookingId === 'string' ? body.bookingId.trim() : '';
+  const requestedDate = typeof body.requestedDate === 'string' ? body.requestedDate : '';
+  const requestedTime = typeof body.requestedTime === 'string' ? body.requestedTime.trim() : '';
+  if (!bookingId || bookingId.includes('/') || body.confirmed !== true) {
+    throw new HttpsError('invalid-argument', 'Ombookingen skal bekræftes');
+  }
+  if (!moment(requestedDate, 'YYYY-MM-DD', true).isValid()) {
+    throw new HttpsError('invalid-argument', 'Den nye dato er ugyldig');
+  }
+  const match = /^([01]\d|2[0-3]):([0-5]\d)\s+-\s+([01]\d|2[0-3]):([0-5]\d)$/.exec(requestedTime);
+  if (!match) {
+    throw new HttpsError('invalid-argument', 'Det nye tidsrum er ugyldigt');
+  }
+  const timePeriod: TimePeriod = {
+    start: { hour: match[1], minute: match[2] },
+    end: { hour: match[3], minute: match[4] },
+  };
+  if (!validBookingSlot(requestedDate, timePeriod)) {
+    throw new HttpsError('invalid-argument', 'Det nye tidsrum er ugyldigt');
+  }
+  const ref = bookingsCollection.doc(bookingId);
+  const result = await runScheduleTransaction(async (transaction) => {
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists) {
+      throw new HttpsError('not-found', 'Booking findes ikke');
+    }
+    const booking = { ...snapshot.data(), id: snapshot.id } as Booking;
+    if (booking.uid !== user.uid) {
+      throw new HttpsError('permission-denied', 'Du har ikke adgang til denne booking');
+    }
+    if (!['pending', 'confirmed', 'awaiting_contract', 'awaiting_guardian'].includes(booking.status ?? 'confirmed')) {
+      throw new HttpsError('failed-precondition', 'Denne booking kan ikke ombookes');
+    }
+    const lock = firestore.collection('booking-schedule-locks').doc(requestedDate);
+    await transaction.get(lock);
+    const existing = await transaction.get(bookingsCollection.where('date', '==', requestedDate));
+    const activeReservations = await transaction.get(firestore.collection('bookingReservations')
+      .where('date', '==', requestedDate).where('status', '==', 'active'));
+    if (existing.docs.some((doc) => doc.id !== bookingId
+      && periodsOverlap(timePeriod, (doc.data() as Booking).timePeriod)
+      && (doc.data() as Booking).status !== 'cancelled'
+      && (doc.data() as Booking).status !== 'expired') ||
+      activeReservations.docs.some((doc) => reservationOverlaps(doc.data(), timePeriod, moment()))) {
+      throw new HttpsError('already-exists', 'Det nye tidsrum er ikke ledigt');
+    }
+    const now = moment();
+    const originalStart = parseBookingStart(booking);
+    const feeOre = originalStart.diff(now, 'hours', true) < 24
+      ? Math.round(parseServicePriceOre(booking) * 0.5)
+      : 0;
+    const nowIso = now.toISOString();
+    transaction.set(lock, { updatedAt: new Date() });
+    transaction.update(ref, {
+      date: requestedDate,
+      timePeriod,
+      updatedAt: nowIso,
+      rescheduleHistory: FieldValue.arrayUnion({
+        type: 'rescheduled',
+        at: nowIso,
+        fromDate: booking.date,
+        fromTimePeriod: booking.timePeriod,
+        toDate: requestedDate,
+        toTimePeriod: timePeriod,
+        uid: user.uid,
+        feeOre,
+      }),
+    });
+    if (feeOre > 0 && booking.trainingProgramId) {
+      transaction.create(firestore.collection('fees').doc(), {
+        customerId: user.uid,
+        bookingId,
+        trainingProgramId: booking.trainingProgramId,
+        type: 'cancellation',
+        originalSessionPriceOre: parseServicePriceOre(booking),
+        percentage: 50,
+        amountOre: feeOre,
+        reason: 'Ombooking mindre end 24 timer før den oprindelige træning',
+        status: 'pending',
+        createdBy: user.uid,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+    }
+    transaction.create(firestore.collection('bookingEvents').doc(), {
+      bookingId,
+      customerId: user.uid,
+      type: 'rescheduled',
+      at: nowIso,
+      fromDate: booking.date,
+      fromTimePeriod: booking.timePeriod,
+      toDate: requestedDate,
+      toTimePeriod: timePeriod,
+      feeOre,
+      uid: user.uid,
+    });
+    return { feeOre };
+  });
+  res.json({
+    id: bookingId,
+    date: requestedDate,
+    timePeriod,
+    feeOre: result.feeOre,
+  });
 });
 
 export const sendRescheduleMail = createAuthEndpoint(async (req, res, user) => {

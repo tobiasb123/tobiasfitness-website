@@ -14,8 +14,6 @@ import { UserProfile } from '@models/auth/interfaces';
 import { BOOKING_TIME_OPTIONS, formatTimePeriodOption } from '@models/booking/booking-time-options';
 import {
   Booking,
-  CancelBookingRequest,
-  RescheduleBookingRequest,
 } from '@models/booking/interfaces';
 import { AuthFunctionsService } from '@modules/auth';
 import { Subscription } from 'rxjs';
@@ -61,11 +59,34 @@ export class AccountManagementComponent implements OnInit, OnDestroy {
             (booking) =>
               booking.uid === uid &&
               moment(booking.date, 'YYYY-MM-DD', true).isValid() &&
-              booking.date >= today,
+              booking.date >= today &&
+              booking.status !== 'cancelled',
           )
           .sort((a, b) => a.date.localeCompare(b.date))
       : [];
   });
+  public readonly previousBookings = computed(() =>
+    this.allBookings().filter((booking) =>
+      booking.uid === this.authFunctions.currentUserProfile()?.uid
+      && moment(booking.date, 'YYYY-MM-DD', true).isValid()
+      && booking.date < this.today()
+      && booking.status !== 'cancelled',
+    ).sort((a, b) => b.date.localeCompare(a.date)),
+  );
+  public readonly cancelledBookings = computed(() =>
+    this.allBookings().filter((booking) =>
+      booking.uid === this.authFunctions.currentUserProfile()?.uid
+      && booking.status === 'cancelled',
+    ).sort((a, b) => b.date.localeCompare(a.date)),
+  );
+  public readonly pendingBookings = computed(() =>
+    this.allBookings().filter((booking) =>
+      booking.uid === this.authFunctions.currentUserProfile()?.uid
+      && ['pending', 'awaiting_contract', 'awaiting_guardian'].includes(
+        booking.status ?? 'confirmed',
+      ),
+    ),
+  );
   public readonly isOwner = computed(() => !!this.authFunctions.currentUserProfile()?.admin);
   public rescheduleSelections = signal<Record<string, BookingRescheduleSelection>>({});
 
@@ -79,10 +100,9 @@ export class AccountManagementComponent implements OnInit, OnDestroy {
 
   firstNameControl = new FormControl<string>('', [Validators.required]);
   lastNameControl = new FormControl<string>('', [Validators.required]);
-  ageControl = new FormControl<number>(null, [
+  dateOfBirthControl = new FormControl<string>('', [
     Validators.required,
-    Validators.min(1),
-    Validators.max(120),
+    Validators.pattern(/^\d{4}-\d{2}-\d{2}$/),
   ]);
   emailControl = new FormControl<string>('', [Validators.required, Validators.email]);
   phonenumberControl = new FormControl<string>('');
@@ -93,7 +113,7 @@ export class AccountManagementComponent implements OnInit, OnDestroy {
   formGroup = new FormGroup({
     firstName: this.firstNameControl,
     lastName: this.lastNameControl,
-    age: this.ageControl,
+    dateOfBirth: this.dateOfBirthControl,
     email: this.emailControl,
     phonenumber: this.phonenumberControl,
     address: this.addressControl,
@@ -176,18 +196,26 @@ export class AccountManagementComponent implements OnInit, OnDestroy {
       return;
     }
 
-    const request: RescheduleBookingRequest = {
-      bookingId: booking.id,
-      requestedDate: selection.date,
-      requestedTime: selection.time,
-    };
-
     this.pendingBookingRequests.update((requests) => ({ ...requests, [booking.id]: 'reschedule' }));
     try {
-      await this.bookingFunctions.sendRescheduleMail(request);
-      this.toast.open('Forespørgsel om omlægning sendt', 'success');
-    } catch {
-      this.toast.open('Forespørgsel om omlægning kunne ikke sendes', 'error');
+      const result = await this.bookingFunctions.rescheduleBooking(
+        booking.id,
+        selection.date,
+        selection.time,
+      );
+      this.allBookings.update((bookings) =>
+        bookings.map((item) => item.id === booking.id
+          ? { ...item, date: result.date, timePeriod: result.timePeriod, status: 'confirmed' }
+          : item),
+      );
+      this.toast.open(
+        result.feeOre > 0
+          ? `Bookingen er ombooket. Der er registreret et gebyr på ${(result.feeOre / 100).toLocaleString('da-DK')} kr.`
+          : 'Bookingen er ombooket',
+        'success',
+      );
+    } catch (error) {
+      this.toast.open(error instanceof Error ? error.message : 'Bookingen kunne ikke ombookes', 'error');
     } finally {
       this.clearBookingRequest(booking.id);
     }
@@ -197,16 +225,27 @@ export class AccountManagementComponent implements OnInit, OnDestroy {
     if (this.pendingBookingRequests()[booking.id]) {
       return;
     }
-    const request: CancelBookingRequest = {
-      bookingId: booking.id,
-    };
-
     this.pendingBookingRequests.update((requests) => ({ ...requests, [booking.id]: 'cancel' }));
     try {
-      await this.bookingFunctions.sendCancellationMail(request);
-      this.toast.open('Forespørgsel om aflysning sendt', 'success');
-    } catch {
-      this.toast.open('Forespørgsel om aflysning kunne ikke sendes', 'error');
+      const preview = await this.bookingFunctions.calculateCancellationFee(booking.id);
+      const feeText = preview.feeOre > 0
+        ? `Der beregnes et afbudsgebyr på ${(preview.feeOre / 100).toLocaleString('da-DK')} kr.`
+        : 'Der beregnes ikke afbudsgebyr.';
+      if (!confirm(`Bekræft aflysning?\n\n${feeText}`)) {
+        return;
+      }
+      const result = await this.bookingFunctions.cancelBooking(
+        booking.id,
+        crypto.randomUUID(),
+      );
+      this.allBookings.update((bookings) =>
+        bookings.map((item) => item.id === booking.id
+          ? { ...item, status: 'cancelled', cancellationFeeOre: result.feeOre }
+          : item),
+      );
+      this.toast.open('Din booking er aflyst', 'success');
+    } catch (error) {
+      this.toast.open(error instanceof Error ? error.message : 'Bookingen kunne ikke aflyses', 'error');
     } finally {
       this.clearBookingRequest(booking.id);
     }
@@ -256,7 +295,7 @@ export class AccountManagementComponent implements OnInit, OnDestroy {
 
     this.firstNameControl.setValue(profile.firstName ?? '');
     this.lastNameControl.setValue(profile.lastName ?? '');
-    this.ageControl.setValue(profile.age ?? null);
+    this.dateOfBirthControl.setValue(profile.dateOfBirth ?? '');
     this.emailControl.setValue(profile.email ?? '');
     this.phonenumberControl.setValue(profile.phoneNumber ?? '');
     this.addressControl.setValue(address?.street ?? '');
@@ -277,7 +316,7 @@ export class AccountManagementComponent implements OnInit, OnDestroy {
     const newData: Partial<UserProfile> = {
       firstName: this.firstNameControl.value ?? '',
       lastName: this.lastNameControl.value ?? '',
-      age: this.ageControl.value ?? null,
+      dateOfBirth: this.dateOfBirthControl.value ?? '',
       email: this.emailControl.value ?? '',
       phoneNumber: this.phonenumberControl.value ?? '',
       address,

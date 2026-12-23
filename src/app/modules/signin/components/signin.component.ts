@@ -1,6 +1,6 @@
 import { Component, inject, OnInit } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Router, RouterModule } from '@angular/router';
+import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { AUTH_STATE, AuthFunctionsService } from '@modules/auth';
 import { FirebaseError } from 'firebase/app';
 import { ToastService } from '../../core/services/toast/toast.service';
@@ -15,6 +15,7 @@ export class SigninComponent implements OnInit {
   private toast = inject(ToastService);
   private authFunctions = inject(AuthFunctionsService);
   private router = inject(Router);
+  private route = inject(ActivatedRoute);
   private authState = inject(AUTH_STATE);
 
   emailControl = new FormControl<string>('', [Validators.required, Validators.email]);
@@ -49,7 +50,8 @@ export class SigninComponent implements OnInit {
       .signIn(this.emailControl.value, this.passwordControl.value, this.rememberMeControl.value)
       .then(() => {
         this.toast.update(toastRef, 'Logget ind!', 'success');
-        this.router.navigate(['']);
+        const returnUrl = this.route.snapshot.queryParamMap.get('returnUrl');
+        this.router.navigateByUrl(returnUrl || '/');
       })
       .catch((error: FirebaseError) => {
         toastRef.updateToast({

@@ -1,5 +1,5 @@
 import { Booking, BookingBase, TimePeriod } from '@models/booking/interfaces';
-import { getFirestore } from 'firebase-admin/firestore';
+import { DocumentData, getFirestore, Transaction } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { periodsOverlap } from '../../../../../models/booking/booking-availability';
 import moment = require('moment');
@@ -8,6 +8,38 @@ const firestore = getFirestore();
 const bookings = firestore.collection('bookings');
 // All schedule writers touch the destination date to serialize competing reservations.
 const locks = firestore.collection('booking-schedule-locks');
+const reservations = firestore.collection('bookingReservations');
+
+export async function runScheduleTransaction<T>(
+  update: (transaction: Transaction) => Promise<T>,
+): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    let callbackError: unknown;
+    try {
+      return await firestore.runTransaction(async (transaction) => {
+        try {
+          return await update(transaction);
+        } catch (error) {
+          callbackError = error;
+          throw error;
+        }
+      });
+    } catch (error) {
+      // Only retry errors raised before the callback returns, never an ambiguous commit failure.
+      const isClosedEmulatorTransaction = error === callbackError &&
+        typeof error === 'object' && error !== null &&
+        'code' in error && error.code === 3 &&
+        'message' in error && error.message === '3 INVALID_ARGUMENT: Transaction is invalid or closed.' &&
+        process.env.FUNCTIONS_EMULATOR === 'true' &&
+        process.env.GCLOUD_PROJECT?.startsWith('demo-') === true &&
+        /^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? '');
+      if (!isClosedEmulatorTransaction || attempt >= 3) {
+        throw error;
+      }
+      console.warn('Lukket Firestore-emulatortransaktion genforsøges', { attempt });
+    }
+  }
+}
 
 export function validBookingSlot(date: string, period: TimePeriod): boolean {
   const validTime = (time: TimePeriod['start']) =>
@@ -28,21 +60,91 @@ export function validBookingSlot(date: string, period: TimePeriod): boolean {
   );
 }
 
-export async function createScheduledBooking(data: BookingBase) {
+function reservationPeriod(data: DocumentData): TimePeriod {
+  const parse = (value: unknown) => {
+    if (typeof value !== 'string' || !/^\d{1,2}:\d{1,2}$/.test(value)) {
+      throw new HttpsError('internal', 'Reservationens tidsrum er ugyldigt');
+    }
+    const [hour, minute] = value.split(':');
+    return { hour, minute };
+  };
+  const period = { start: parse(data.startTime), end: parse(data.endTime) };
+  if (typeof data.date !== 'string' || !validBookingSlot(data.date, period)) {
+    throw new HttpsError('internal', 'Reservationens tidsrum er ugyldigt');
+  }
+  return period;
+}
+
+export function reservationOverlaps(
+  data: DocumentData,
+  period: TimePeriod,
+  now: moment.Moment,
+): boolean {
+  if (typeof data.expiresAt !== 'string') {
+    throw new HttpsError('internal', 'Reservationens udløbstid er ugyldig');
+  }
+  const expiresAt = moment(data.expiresAt, moment.ISO_8601, true);
+  if (!expiresAt.isValid()) {
+    throw new HttpsError('internal', 'Reservationens udløbstid er ugyldig');
+  }
+  return expiresAt.isAfter(now) && periodsOverlap(reservationPeriod(data), period);
+}
+
+function samePeriod(first: TimePeriod, second: TimePeriod): boolean {
+  return Number(first.start.hour) === Number(second.start.hour) &&
+    Number(first.start.minute) === Number(second.start.minute) &&
+    Number(first.end.hour) === Number(second.end.hour) &&
+    Number(first.end.minute) === Number(second.end.minute);
+}
+
+export async function createScheduledBooking(
+  data: BookingBase,
+  reservation?: { id: string; customerId: string },
+) {
   const ref = bookings.doc();
-  await firestore.runTransaction(async (transaction) => {
+  await runScheduleTransaction(async (transaction) => {
     const lock = locks.doc(data.date);
     await transaction.get(lock);
     const existing = await transaction.get(bookings.where('date', '==', data.date));
+    const activeReservations = await transaction.get(
+      reservations.where('date', '==', data.date).where('status', '==', 'active'),
+    );
+    const reservationSnapshot = reservation
+      ? await transaction.get(reservations.doc(reservation.id))
+      : null;
+    const now = moment();
+    if (reservation) {
+      const reserved = reservationSnapshot?.data();
+      if (!reserved || reserved.customerId !== reservation.customerId ||
+          reserved.status !== 'active' || reserved.date !== data.date ||
+          !reservationOverlaps(reserved, data.timePeriod, now) ||
+          !samePeriod(reservationPeriod(reserved), data.timePeriod)) {
+        throw new HttpsError('failed-precondition', 'Reservationen er udløbet eller ugyldig');
+      }
+    }
     if (
-      existing.docs.some((doc) =>
-        periodsOverlap(data.timePeriod, (doc.data() as Booking).timePeriod),
-      )
+      existing.docs.some((doc) => {
+        const booking = doc.data() as Booking;
+        return (
+          booking.status !== 'cancelled' &&
+          booking.status !== 'expired' &&
+          periodsOverlap(data.timePeriod, booking.timePeriod)
+        );
+      }) ||
+      activeReservations.docs.some((doc) =>
+        doc.id !== reservation?.id && reservationOverlaps(doc.data(), data.timePeriod, now))
     ) {
       throw new HttpsError('already-exists', 'Dette tidsrum er ikke tilgængeligt');
     }
     transaction.set(lock, { updatedAt: new Date() });
     transaction.create(ref, data);
+    if (reservation) {
+      transaction.update(reservations.doc(reservation.id), {
+        status: 'consumed',
+        bookingId: ref.id,
+        updatedAt: now.toISOString(),
+      });
+    }
   });
   return ref;
 }
@@ -55,7 +157,7 @@ export async function updateScheduledBooking(
     throw new HttpsError('invalid-argument', 'Dato eller tidsrum er ugyldigt');
   }
   const ref = bookings.doc(data.id);
-  return firestore.runTransaction(async (transaction) => {
+  return runScheduleTransaction(async (transaction) => {
     const snapshot = await transaction.get(ref);
     if (!snapshot.exists) throw new HttpsError('not-found', 'Booking findes ikke');
     const current = { ...snapshot.data(), id: snapshot.id } as Booking;
@@ -74,12 +176,16 @@ export async function updateScheduledBooking(
       const lock = locks.doc(data.date);
       await transaction.get(lock);
       const existing = await transaction.get(bookings.where('date', '==', data.date));
+      const activeReservations = await transaction.get(
+        reservations.where('date', '==', data.date).where('status', '==', 'active'),
+      );
       if (
         existing.docs.some(
           (doc) =>
             doc.id !== data.id &&
             periodsOverlap(data.timePeriod, (doc.data() as Booking).timePeriod),
-        )
+        ) ||
+        activeReservations.docs.some((doc) => reservationOverlaps(doc.data(), data.timePeriod, moment()))
       ) {
         throw new HttpsError('already-exists', 'Tidsrummet overlapper en anden booking');
       }

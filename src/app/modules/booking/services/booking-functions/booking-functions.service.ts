@@ -7,8 +7,11 @@ import {
   CancelBookingRequest,
   RescheduleBookingRequest,
   Service,
+  TimePeriod,
 } from '@models/booking/interfaces';
 import { FirebaseService } from '@modules/firebase';
+
+export type BookingCreationResult = Booking & { notificationWarning?: string };
 
 @Injectable({
   providedIn: 'root',
@@ -28,8 +31,25 @@ export class BookingFunctionsService {
     return this.firbaseService.httpGetPublic<BookedSlot[]>('booking-getBookedSlots');
   }
 
-  public async newBooking(booking: BookingBase): Promise<Booking> {
-    return this.firbaseService.httpPost<BookingBase, Booking>('booking-newBooking', booking);
+  public async newBooking(booking: BookingBase): Promise<BookingCreationResult> {
+    return this.firbaseService.httpPost<BookingBase, BookingCreationResult>('booking-newBooking', booking);
+  }
+
+  public async reserveBookingSlot(
+    date: string,
+    timePeriod: TimePeriod,
+  ): Promise<{ id: string; expiresAt: string }> {
+    return this.firbaseService.httpPost<
+      { date: string; timePeriod: TimePeriod },
+      { id: string; expiresAt: string }
+    >('booking-reserveBookingSlot', { date, timePeriod });
+  }
+
+  public async releaseBookingReservation(id: string): Promise<{ id: string; success: boolean }> {
+    return this.firbaseService.httpPost<{ id: string }, { id: string; success: boolean }>(
+      'booking-releaseBookingReservation',
+      { id },
+    );
   }
 
   public async getServices(): Promise<Service[]> {
@@ -47,6 +67,41 @@ export class BookingFunctionsService {
   public async deleteService(id: string): Promise<{ id: string }> {
     return this.firbaseService.httpPost<{ id: string }, { id: string }>('booking-deleteService', {
       id,
+    });
+  }
+
+  public async cancelBooking(
+    bookingId: string,
+    idempotencyKey: string,
+  ): Promise<{ id: string; status: 'cancelled'; feeOre: number }> {
+    return this.firbaseService.httpPost<
+      { bookingId: string; confirmed: true; idempotencyKey: string },
+      { id: string; status: 'cancelled'; feeOre: number }
+    >('booking-cancelBooking', { bookingId, confirmed: true, idempotencyKey });
+  }
+
+  public async calculateCancellationFee(
+    bookingId: string,
+  ): Promise<{ feeOre: number; hoursUntilStart: number; thresholdHours: number }> {
+    return this.firbaseService.httpPost<
+      { bookingId: string },
+      { feeOre: number; hoursUntilStart: number; thresholdHours: number }
+    >('booking-calculateCancellationFee', { bookingId });
+  }
+
+  public async rescheduleBooking(
+    bookingId: string,
+    requestedDate: string,
+    requestedTime: string,
+  ): Promise<{ id: string; date: string; timePeriod: TimePeriod; feeOre: number }> {
+    return this.firbaseService.httpPost<
+      { bookingId: string; requestedDate: string; requestedTime: string; confirmed: true },
+      { id: string; date: string; timePeriod: TimePeriod; feeOre: number }
+    >('booking-rescheduleBooking', {
+      bookingId,
+      requestedDate,
+      requestedTime,
+      confirmed: true,
     });
   }
 

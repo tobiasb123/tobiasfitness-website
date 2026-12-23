@@ -1,0 +1,47 @@
+<main class="booking-detail" aria-labelledby="booking-detail-title">
+  @if (loading()) {
+    <p role="status">Henter booking...</p>
+  } @else if (error()) {
+    <p role="alert">{{ error() }}</p>
+    @if (isConfirmation()) {
+      <a routerLink="/account-management" fragment="bookings-section">Se mine bookinger</a>
+    }
+  } @else if (booking(); as item) {
+    <h1 #heading id="booking-detail-title" tabindex="-1">
+      {{ isConfirmation() && item.status === 'confirmed' ? 'Din booking er bekræftet!' : 'Bookingdetaljer' }}
+    </h1>
+    <dl>
+      <dt>Bookingreference</dt><dd>{{ item.id }}</dd>
+      <dt>Navn</dt><dd>{{ item.firstName }} {{ item.lastName }}</dd>
+      <dt>Service</dt><dd>{{ item.service }}</dd>
+      <dt>Dato</dt><dd>{{ formatDate(item.date) }}</dd>
+      <dt>Starttid</dt><dd>{{ item.timePeriod.start.hour }}:{{ item.timePeriod.start.minute }}</dd>
+      <dt>Sluttid</dt><dd>{{ item.timePeriod.end.hour }}:{{ item.timePeriod.end.minute }}</dd>
+      <dt>Status</dt><dd>{{ bookingStatusLabel(item.status) }}</dd>
+      <dt>Betalingsstatus</dt><dd>{{ paymentStatusLabel(item.paymentStatus) }}</dd>
+      @if (item.snapshot?.location) {
+        <dt>Lokation</dt><dd>{{ item.snapshot.location }}</dd>
+      }
+      @if (item.trainingProgramId) {
+        <dt>Træningsforløb</dt><dd>{{ item.trainingProgramId }}</dd>
+      }
+      @if (item.contractId) {
+        <dt>Kontrakt</dt><dd>{{ item.contractId }}</dd>
+      }
+    </dl>
+    <div class="actions">
+      @if (isConfirmation()) {
+        <a [routerLink]="['/profile/bookings', item.id]">Se min booking</a>
+      }
+      @if (canCancel()) {
+        <button type="button" (click)="cancel()">Aflys booking</button>
+        <a [routerLink]="['/profile/bookings', item.id, 'reschedule']">Ombook booking</a>
+      }
+      @if (item.contractId) {
+        <a [routerLink]="['/profile/contracts', item.contractId]">Se kontrakt</a>
+      }
+      <a routerLink="/account-management" fragment="bookings-section">Tilbage til mine bookinger</a>
+      <a routerLink="/">Tilbage til forsiden</a>
+    </div>
+  }
+</main>

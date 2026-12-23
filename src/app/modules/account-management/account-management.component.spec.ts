@@ -4,6 +4,7 @@ import { UserProfile } from '@models/auth/interfaces';
 import { Booking } from '@models/booking/interfaces';
 import { AuthFunctionsService } from '@modules/auth';
 import { BehaviorSubject } from 'rxjs';
+import { provideRouter } from '@angular/router';
 import { vi } from 'vitest';
 import { BookingFacade, BookingFunctionsService } from '../booking';
 import moment from '../core/helpers/date-time';
@@ -46,6 +47,7 @@ describe('AccountManagementComponent bookings', () => {
     await TestBed.configureTestingModule({
       imports: [AccountManagementComponent],
       providers: [
+        provideRouter([]),
         { provide: AuthFunctionsService, useValue: { currentUserProfile, updateDetails } },
         { provide: BookingFacade, useValue: { getBookings } },
         {
@@ -101,6 +103,7 @@ describe('AccountManagementComponent bookings', () => {
     await TestBed.configureTestingModule({
       imports: [AccountManagementComponent],
       providers: [
+        provideRouter([]),
         { provide: AuthFunctionsService, useValue: { currentUserProfile } },
         { provide: BookingFacade, useValue: { getBookings: () => bookings.asObservable() } },
         {
@@ -152,6 +155,7 @@ describe('AccountManagementComponent bookings', () => {
     await TestBed.configureTestingModule({
       imports: [AccountManagementComponent],
       providers: [
+        provideRouter([]),
         { provide: AuthFunctionsService, useValue: { currentUserProfile: signal(undefined) } },
         { provide: BookingFacade, useValue: { getBookings: () => new BehaviorSubject([]) } },
         {
@@ -182,6 +186,7 @@ describe('AccountManagementComponent bookings', () => {
     await TestBed.configureTestingModule({
       imports: [AccountManagementComponent],
       providers: [
+        provideRouter([]),
         {
           provide: AuthFunctionsService,
           useValue: { currentUserProfile: signal(profile), updateDetails },
