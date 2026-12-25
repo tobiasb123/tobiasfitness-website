@@ -89,7 +89,7 @@ async function availableSlots(count) {
   return slots;
 }
 
-async function testMailFailure(client, slot) {
+async function testMailFailure(client, slot, rescheduleSlot) {
   const mail = require(path.join(build, 'functions/src/modules/mail/common/mail.common'));
   const originalSendMail = mail.sendMail;
   const originalConsoleError = console.error;
@@ -97,7 +97,7 @@ async function testMailFailure(client, slot) {
   let logged = false;
   mail.sendMail = async () => { throw new Error('Simulated mail failure'); };
   console.error = () => { logged = true; };
-  const handler = require(path.join(build, 'functions/src/modules/booking/booking')).newBooking;
+  const handlers = require(path.join(build, 'functions/src/modules/booking/booking'));
   const server = http.createServer((req, res) => {
     let payload = '';
     req.on('data', (chunk) => { payload += chunk; });
@@ -108,7 +108,7 @@ async function testMailFailure(client, slot) {
         res.setHeader('Content-Type', 'application/json');
         res.end(JSON.stringify(value));
       };
-      handler(req, res);
+      (req.url === '/reschedule' ? handlers.rescheduleBooking : handlers.newBooking)(req, res);
     });
   });
   try {
@@ -129,6 +129,23 @@ async function testMailFailure(client, slot) {
     assert.equal((await firestore.collection('bookingReservations').doc(reservation.body.id).get()).data().status,
       'consumed');
     assert.equal(logged, true);
+    moment.now = originalNow;
+    logged = false;
+    const changed = await post('reschedule', client, {
+      bookingId: response.body.id,
+      requestedDate: rescheduleSlot.date,
+      requestedTime: `${rescheduleSlot.timePeriod.start.hour}:${rescheduleSlot.timePeriod.start.minute} - ` +
+        `${rescheduleSlot.timePeriod.end.hour}:${rescheduleSlot.timePeriod.end.minute}`,
+      expectedBooking: slot,
+      confirmed: true,
+    }, `http://127.0.0.1:${server.address().port}`);
+    assert.equal(changed.status, 200, JSON.stringify(changed.body));
+    assert.match(changed.body.notificationWarning, /ombooket.*bekræftelsesmailen/);
+    const saved = (await firestore.collection('bookings').doc(response.body.id).get()).data();
+    assert.equal(saved.date, rescheduleSlot.date);
+    assert.equal(saved.rescheduleHistory.length, 1);
+    assert.equal((await firestore.collection('bookingEvents').where('bookingId', '==', response.body.id).get()).size, 1);
+    assert.equal(logged, true);
   } finally {
     mail.sendMail = originalSendMail;
     console.error = originalConsoleError;
@@ -146,7 +163,7 @@ async function main() {
       title: 'Testforløb', price: '500 kr.', time: '60 min.',
       description: 'Kun lokal test', image: '/test.png',
     });
-    const slots = await availableSlots(10);
+    const slots = await availableSlots(11);
     assert.equal((await post('booking-reserveBookingSlot', first, {
       date: '2020-01-01', timePeriod: slots[0].timePeriod,
     })).status, 400);
@@ -183,6 +200,139 @@ async function main() {
     assert.equal(reservation.data().bookingId, created.id);
     assert.equal((await firestore.collection('bookings').where('reservationId', '==', reservedId).get()).size, 1);
     assert.equal((await post('booking-releaseBookingReservation', winner, { id: reservedId })).status, 400);
+
+    const timeText = (period) =>
+      `${period.start.hour}:${period.start.minute} - ${period.end.hour}:${period.end.minute}`;
+    const reschedule = (date, time = timeText(slots[0].timePeriod)) =>
+      post('booking-rescheduleBooking', winner, {
+        bookingId: created.id, requestedDate: date, requestedTime: time, confirmed: true,
+        expectedBooking: slots[0],
+      });
+    const originalBooking = (await firestore.collection('bookings').doc(created.id).get()).data();
+    assert.equal((await reschedule('2020-01-01')).status, 400);
+    assert.equal((await reschedule(slots[2].date, '00:00 - 23:59')).status, 400);
+    assert.equal((await reschedule(slots[0].date)).status, 400);
+    if (config.body.blockedDays.length) {
+      const blocked = new Date('2081-01-01T12:00:00Z');
+      while (!config.body.blockedDays.includes(blocked.getUTCDay())) {
+        blocked.setUTCDate(blocked.getUTCDate() + 1);
+      }
+      assert.equal((await reschedule(blocked.toISOString().slice(0, 10))).status, 503);
+    }
+    assert.deepEqual((await firestore.collection('bookings').doc(created.id).get()).data(), originalBooking);
+    const stale = await post('booking-rescheduleBooking', winner, {
+      bookingId: created.id, requestedDate: slots[2].date,
+      requestedTime: timeText(slots[2].timePeriod), confirmed: true, expectedBooking: slots[1],
+    });
+    assert.equal(stale.status, 409, JSON.stringify(stale.body));
+    assert.deepEqual((await firestore.collection('bookings').doc(created.id).get()).data(), originalBooking);
+    assert.equal((await post('booking-rescheduleBooking', winner, {
+      bookingId: created.id, requestedDate: slots[2].date,
+      requestedTime: timeText(slots[2].timePeriod), confirmed: true,
+    })).status, 400);
+
+    const pastBooking = firestore.collection('bookings').doc();
+    await pastBooking.create({
+      ...originalBooking, date: '2020-01-01', reservationId: `past-${pastBooking.id}`,
+    });
+    assert.equal((await post('booking-rescheduleBooking', winner, {
+      bookingId: pastBooking.id, requestedDate: slots[2].date,
+      requestedTime: timeText(slots[2].timePeriod), confirmed: true,
+      expectedBooking: { date: '2020-01-01', timePeriod: originalBooking.timePeriod },
+    })).status, 400);
+    assert.equal((await pastBooking.get()).data().date, '2020-01-01');
+    const today = moment().format('YYYY-MM-DD');
+    await pastBooking.update({
+      date: today,
+      timePeriod: { start: { hour: '00', minute: '00' }, end: { hour: '23', minute: '59' } },
+    });
+    assert.equal((await post('booking-rescheduleBooking', winner, {
+      bookingId: pastBooking.id, requestedDate: slots[2].date,
+      requestedTime: timeText(slots[2].timePeriod), confirmed: true,
+      expectedBooking: {
+        date: today, timePeriod: { start: { hour: '00', minute: '00' }, end: { hour: '23', minute: '59' } },
+      },
+    })).status, 400);
+    assert.equal((await pastBooking.get()).data().date, today);
+
+    const lateStart = moment().add(2, 'hours').startOf('minute');
+    if (lateStart.hour() === 23 && lateStart.minute() === 59) lateStart.add(1, 'minute');
+    const lateEnd = moment.min(lateStart.clone().add(30, 'minutes'), lateStart.clone().endOf('day').startOf('minute'));
+    const lateBooking = firestore.collection('bookings').doc();
+    const lateData = {
+      ...originalBooking,
+      date: lateStart.format('YYYY-MM-DD'),
+      timePeriod: {
+        start: { hour: lateStart.format('HH'), minute: lateStart.format('mm') },
+        end: { hour: lateEnd.format('HH'), minute: lateEnd.format('mm') },
+      },
+      snapshot: { priceOre: 1 },
+      trainingProgramId: 'untrusted-test-program',
+    };
+    await lateBooking.create({ ...lateData, date: slots[2].date, timePeriod: slots[2].timePeriod });
+    const earlyPreview = await post('booking-calculateCancellationFee', winner, { bookingId: lateBooking.id });
+    assert.equal(earlyPreview.status, 200);
+    assert.equal(earlyPreview.body.feeOre, 0);
+    await lateBooking.set(lateData);
+    for (const [endpoint, body] of [
+      ['booking-calculateCancellationFee', { bookingId: lateBooking.id }],
+      ['booking-cancelBooking', { bookingId: lateBooking.id, confirmed: true }],
+      ['booking-rescheduleBooking', {
+        bookingId: lateBooking.id, requestedDate: slots[2].date,
+        requestedTime: timeText(slots[2].timePeriod), confirmed: true,
+        expectedBooking: { date: lateData.date, timePeriod: lateData.timePeriod },
+      }],
+    ]) {
+      const result = await post(endpoint, winner, body);
+      assert.equal(result.status, 400, JSON.stringify(result.body));
+      assert.match(JSON.stringify(result.body), /pt@tbfitness\.dk/);
+    }
+    assert.deepEqual((await lateBooking.get()).data(), lateData);
+    assert.equal((await firestore.collection('fees').where('bookingId', '==', lateBooking.id).get()).size, 0);
+    assert.equal((await firestore.collection('bookingEvents').where('bookingId', '==', lateBooking.id).get()).size, 0);
+    const preview = await post('booking-calculateCancellationFee', winner, { bookingId: created.id });
+    assert.equal(preview.status, 200);
+    assert.equal(preview.body.feeOre, 0);
+    assert.equal(preview.body.bookingDate, originalBooking.date);
+    assert.deepEqual(preview.body.bookingTimePeriod, originalBooking.timePeriod);
+    const earlyBooking = firestore.collection('bookings').doc();
+    await earlyBooking.create({ ...originalBooking, date: slots[2].date });
+    const cancelled = await post('booking-cancelBooking', winner, {
+      bookingId: earlyBooking.id, confirmed: true,
+    });
+    assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
+    assert.equal(cancelled.body.feeOre, 0);
+    assert.equal((await earlyBooking.get()).data().status, 'cancelled');
+    const confirmedBooking = firestore.collection('bookings').doc();
+    await confirmedBooking.create({
+      ...originalBooking, email: 'outdated@example.invalid', service: '<script>Test & service</script>',
+    });
+    const existingMail = await firestore.collection('emulator-mail').where('to', '==', winner.email).get();
+    const confirmedChange = {
+      bookingId: confirmedBooking.id, requestedDate: slots[2].date,
+      requestedTime: timeText(slots[2].timePeriod), confirmed: true, expectedBooking: slots[0],
+    };
+    const changed = await post('booking-rescheduleBooking', winner, confirmedChange);
+    assert.equal(changed.status, 200, JSON.stringify(changed.body));
+    assert.equal(changed.body.notificationWarning, undefined);
+    const changedData = (await confirmedBooking.get()).data();
+    assert.equal(changedData.date, slots[2].date);
+    assert.equal(changedData.rescheduleHistory.length, 1);
+    const messages = await firestore.collection('emulator-mail').where('to', '==', winner.email).get();
+    const newMessages = messages.docs.filter((doc) => !existingMail.docs.some((old) => old.id === doc.id));
+    assert.equal(newMessages.length, 1);
+    assert.equal(newMessages[0].data().subject, 'Din booking er blevet ændret');
+    assert.match(newMessages[0].data().html, new RegExp(slots[2].date.split('-').reverse().join('-')));
+    assert.ok(newMessages[0].data().html.includes(timeText(slots[2].timePeriod)));
+    assert.match(newMessages[0].data().html, /&lt;script&gt;Test &amp; service&lt;\/script&gt;/);
+    assert.equal((await firestore.collection('emulator-mail').where('to', '==', 'outdated@example.invalid').get()).size, 0);
+    const repeated = await post('booking-rescheduleBooking', winner, {
+      ...confirmedChange, requestedDate: slots[3].date,
+    });
+    assert.equal(repeated.status, 409, JSON.stringify(repeated.body));
+    assert.deepEqual((await confirmedBooking.get()).data(), changedData);
+    assert.equal((await firestore.collection('emulator-mail').where('to', '==', winner.email).get()).size,
+      messages.size);
 
     const otherReservation = await post('booking-reserveBookingSlot', first, slots[1]);
     assert.equal(otherReservation.status, 200);
@@ -247,12 +397,13 @@ async function main() {
     assert.equal((await post('booking-rescheduleBooking', winner, {
       bookingId: created.id, requestedDate: slots[5].date,
       requestedTime: `${start.hour}:${start.minute} - ${end.hour}:${end.minute}`, confirmed: true,
+      expectedBooking: slots[0],
     })).status, 409);
     assert.equal((await post('admin-rescheduleCalendarBooking', admin, {
       id: created.id, expected: slots[0], ...slots[5],
     })).status, 409);
 
-    await testMailFailure(first, slots[6]);
+    await testMailFailure(first, slots[6], slots[10]);
     const [reservationRace, rescheduleRace] = await Promise.all([
       post('booking-reserveBookingSlot', first, slots[7]),
       post('booking-rescheduleBooking', winner, {
@@ -260,6 +411,7 @@ async function main() {
         requestedTime: `${slots[7].timePeriod.start.hour}:${slots[7].timePeriod.start.minute} - ` +
           `${slots[7].timePeriod.end.hour}:${slots[7].timePeriod.end.minute}`,
         confirmed: true,
+        expectedBooking: slots[0],
       }),
     ]);
     assert.deepEqual([reservationRace.status, rescheduleRace.status].sort(), [200, 409],
@@ -311,7 +463,8 @@ async function main() {
       await getAuth().deleteUser(client.uid);
     }
     const messages = await firestore.collection('emulator-mail').get();
-    await Promise.all(messages.docs.filter((doc) => String(doc.data().html).includes(marker))
+    await Promise.all(messages.docs.filter((doc) =>
+      String(doc.data().html).includes(marker) || clients.some((client) => doc.data().to === client.email))
       .map((doc) => doc.ref.delete()));
     await firestore.collection('services').doc(serviceId).delete();
   }

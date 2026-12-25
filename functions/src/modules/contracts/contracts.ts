@@ -24,32 +24,51 @@ const sha256Buffer = (value: Buffer): string =>
 const hashToken = (token: string): string =>
   createHash('sha256').update(token, 'utf8').digest('hex');
 
+const templateText = `${CONTRACT_TEMPLATE.title}\n\nVERSION ${CONTRACT_TEMPLATE.version}\nAFVENTER JURIDISK GENNEMGANG\n\n${CONTRACT_TEMPLATE.sections
+  .map(([heading, text]) => `${heading}\n${text}`)
+  .join('\n\n')}`;
+
+const assertDraftOnly = (): void => {
+  throw new HttpsError('failed-precondition', 'Underskrift og nye samtykker er ikke tilgængelige endnu');
+};
+
 export const getContractTemplates = createAdminEndpoint(async (req, res) => {
   const snapshot = await templatesCollection.get();
   res.json(snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
 });
 
 export const ensureContractTemplate = createAdminEndpoint(async (req, res, user) => {
-  const acceptedDocumentText = `${CONTRACT_TEMPLATE.title}\n\nVERSION ${CONTRACT_TEMPLATE.version}\nAFVENTER JURIDISK GENNEMGANG\n\n${CONTRACT_TEMPLATE.sections
-    .map(([heading, text]) => `${heading}\n${text}`)
-    .join('\n\n')}`;
   const templateRef = templatesCollection.doc(CONTRACT_TEMPLATE.id);
   const now = new Date().toISOString();
-  await templateRef.set({
-    version: CONTRACT_TEMPLATE.version,
-    status: CONTRACT_TEMPLATE.status,
-    title: CONTRACT_TEMPLATE.title,
-    acceptedDocumentText,
-    sha256: sha256(acceptedDocumentText),
-    createdAt: now,
-    updatedAt: now,
-    createdBy: user.uid,
-  }, { merge: true });
+  await firestore.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(templateRef);
+    if (snapshot.exists) {
+      const saved = snapshot.data();
+      if (saved?.acceptedDocumentText !== templateText ||
+          saved.sha256 !== sha256(templateText) ||
+          saved.version !== CONTRACT_TEMPLATE.version ||
+          saved.status !== CONTRACT_TEMPLATE.status ||
+          saved.title !== CONTRACT_TEMPLATE.title) {
+        throw new HttpsError('failed-precondition', 'Kontraktversionen stemmer ikke med skabelonen');
+      }
+      return;
+    }
+    transaction.create(templateRef, {
+      version: CONTRACT_TEMPLATE.version,
+      status: CONTRACT_TEMPLATE.status,
+      title: CONTRACT_TEMPLATE.title,
+      acceptedDocumentText: templateText,
+      sha256: sha256(templateText),
+      createdAt: now,
+      updatedAt: now,
+      createdBy: user.uid,
+    });
+  });
   res.json({
     id: templateRef.id,
     version: CONTRACT_TEMPLATE.version,
     status: CONTRACT_TEMPLATE.status,
-    sha256: sha256(acceptedDocumentText),
+    sha256: sha256(templateText),
   });
 });
 
@@ -88,12 +107,7 @@ export const createContract = createAuthEndpoint(async (req, res, user) => {
     throw new HttpsError('invalid-argument', 'Forløbets start- og slutdato er påkrævet');
   }
 
-  const templateSnapshot = await templatesCollection.doc(CONTRACT_TEMPLATE.id).get();
-  const templateText = templateSnapshot.exists
-    ? String(templateSnapshot.data()?.acceptedDocumentText ?? '')
-    : `${CONTRACT_TEMPLATE.title}\n\nVERSION ${CONTRACT_TEMPLATE.version}\nAFVENTER JURIDISK GENNEMGANG\n\n${CONTRACT_TEMPLATE.sections
-      .map(([heading, text]) => `${heading}\n${text}`)
-      .join('\n\n')}`;
+  const contractRef = contractsCollection.doc();
   const acceptedDocumentText = [
     templateText,
     `\n\nKunde- og forløbsoplysninger:
@@ -107,10 +121,9 @@ Månedlig pris i øre: ${typeof body.monthlyPriceOre === 'number' ? body.monthly
 Samlet pris i øre: ${typeof body.totalPriceOre === 'number' ? body.totalPriceOre : 'Ikke oplyst'}
 Startdato: ${body.startDate}
 Slutdato: ${body.endDate}
-Kontrakt-ID: (oprettes)\n`,
+Kontrakt-ID: ${contractRef.id}\n`,
   ].join('');
 
-  const contractRef = contractsCollection.doc();
   const now = new Date().toISOString();
   const contract = {
     customerId: user.uid,
@@ -125,21 +138,11 @@ Kontrakt-ID: (oprettes)\n`,
     updatedAt: now,
   };
   await contractRef.create(contract);
-  const finalAcceptedDocumentText = contract.acceptedDocumentText
-    .replace('Kontrakt-ID: (oprettes)', `Kontrakt-ID: ${contractRef.id}`);
-  await contractRef.update({
-    acceptedDocumentText: finalAcceptedDocumentText,
-    sha256: sha256(finalAcceptedDocumentText),
-  });
-  res.json({
-    id: contractRef.id,
-    ...contract,
-    acceptedDocumentText: finalAcceptedDocumentText,
-    sha256: sha256(finalAcceptedDocumentText),
-  });
+  res.json({ id: contractRef.id, ...contract });
 });
 
 export const signContract = createAuthEndpoint(async (req, res, user) => {
+  assertDraftOnly();
   const body = req.body as {
     contractId?: unknown;
     fullName?: unknown;
@@ -248,6 +251,7 @@ export const signContract = createAuthEndpoint(async (req, res, user) => {
 });
 
 export const registerConsent = createAuthEndpoint(async (req, res, user) => {
+  assertDraftOnly();
   const body = req.body as {
     contractId?: unknown;
     type?: unknown;
@@ -319,6 +323,7 @@ export const getMyConsents = createAuthEndpoint(async (req, res, user) => {
 });
 
 export const createGuardianInvitation = createAuthEndpoint(async (req, res, user) => {
+  assertDraftOnly();
   const profile = await getUser(user.uid);
   const birthDate = profile.dateOfBirth
     ? new Date(`${profile.dateOfBirth}T00:00:00Z`)
@@ -453,6 +458,7 @@ export const getGuardianContract = createAuthEndpoint(async (req, res, user) => 
 });
 
 export const signGuardianContract = createAuthEndpoint(async (req, res, user) => {
+  assertDraftOnly();
   const body = req.body as {
     invitationId?: unknown;
     token?: unknown;

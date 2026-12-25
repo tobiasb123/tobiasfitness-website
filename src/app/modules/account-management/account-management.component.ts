@@ -11,9 +11,12 @@ import { DOCUMENT } from '@angular/common';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterModule } from '@angular/router';
 import { UserProfile } from '@models/auth/interfaces';
-import { BOOKING_TIME_OPTIONS, formatTimePeriodOption } from '@models/booking/booking-time-options';
+import { isDateBlocked, periodsOverlap } from '@models/booking/booking-availability';
+import { formatTimePeriodOption } from '@models/booking/booking-time-options';
 import {
+  BookedSlot,
   Booking,
+  BookingAvailability,
 } from '@models/booking/interfaces';
 import { AuthFunctionsService } from '@modules/auth';
 import { Subscription } from 'rxjs';
@@ -21,22 +24,62 @@ import { BookingFacade, BookingFunctionsService } from '../booking';
 import moment from '../core/helpers/date-time';
 import { ToastService } from '../core/services/toast/toast.service';
 import { ProgressPhotosComponent } from './progress-photos/progress-photos.component';
+import { RescheduleCalendarComponent } from './reschedule-calendar/reschedule-calendar.component';
 
 export interface BookingRescheduleSelection {
   date: string;
   time: string;
 }
 
+interface FeeRecord {
+  id: string;
+  bookingId: string;
+  type: 'cancellation' | 'no_show';
+  amountOre: number;
+  reason: string;
+  status: 'pending' | 'attached' | 'paid' | 'waived' | 'cancelled';
+  nextPaymentId?: string;
+  createdAt: string;
+}
+
+interface PaymentRecord {
+  id: string;
+  period: string;
+  baseAmountOre: number;
+  feeAmountOre: number;
+  adjustmentOre: number;
+  totalAmountOre: number;
+  paidAmountOre: number;
+  status: 'pending' | 'partially_paid' | 'paid' | 'overdue' | 'cancelled' | 'refunded';
+}
+
 @Component({
   selector: 'app-account-management',
-  imports: [ReactiveFormsModule, RouterModule, ProgressPhotosComponent],
+  imports: [ReactiveFormsModule, RouterModule, ProgressPhotosComponent, RescheduleCalendarComponent],
   templateUrl: './account-management.component.html',
   styleUrl: './account-management.component.scss',
 })
 export class AccountManagementComponent implements OnInit, OnDestroy {
-  public readonly rescheduleTimeOptions = signal<string[]>(BOOKING_TIME_OPTIONS);
+  readonly rescheduleAvailability = signal<BookingAvailability | null>(null);
+  readonly rescheduleBookedSlots = signal<BookedSlot[]>([]);
+  private readonly bookedSlotsByDate = computed(() => {
+    const dates = new Map<string, BookedSlot[]>();
+    for (const slot of this.rescheduleBookedSlots()) {
+      const slots = dates.get(slot.date) ?? [];
+      slots.push(slot);
+      dates.set(slot.date, slots);
+    }
+    return dates;
+  });
+  readonly rescheduleScheduleLoading = signal(false);
+  readonly rescheduleScheduleError = signal('');
+  readonly fees = signal<FeeRecord[]>([]);
+  readonly payments = signal<PaymentRecord[]>([]);
+  readonly feesLoading = signal(false);
+  readonly feesError = signal('');
   readonly isSavingProfile = signal(false);
   readonly pendingBookingRequests = signal<Record<string, 'reschedule' | 'cancel'>>({});
+  readonly hasPendingBookingRequests = computed(() => Object.keys(this.pendingBookingRequests()).length > 0);
 
   private bookingsSubscription?: Subscription;
   private midnightTimer?: ReturnType<typeof setTimeout>;
@@ -49,6 +92,8 @@ export class AccountManagementComponent implements OnInit, OnDestroy {
 
   private readonly allBookings = signal<Booking[]>([]);
   private readonly today = signal(moment().format('YYYY-MM-DD'));
+  readonly minimumRescheduleDate = computed(() =>
+    moment(this.today(), 'YYYY-MM-DD', true).add(2, 'days').format('YYYY-MM-DD'));
   private readonly refreshToday = () => this.scheduleTodayUpdate();
   public readonly bookings = computed(() => {
     const uid = this.authFunctions.currentUserProfile()?.uid;
@@ -133,39 +178,26 @@ export class AccountManagementComponent implements OnInit, OnDestroy {
     return moment(date).isValid() ? moment(date).format('DD-MM-YYYY') : date;
   }
 
-  private createDefaultRescheduleSelection(): BookingRescheduleSelection {
-    return {
-      date: moment().format('YYYY-MM-DD'),
-      time: this.rescheduleTimeOptions()[0] ?? '',
-    };
-  }
-
-  private formatBookingTimeOption(booking: Booking): string {
-    return formatTimePeriodOption(booking.timePeriod);
-  }
-
   public getRescheduleSelection(booking: Booking): BookingRescheduleSelection {
-    const bookingKey = String(booking.id);
-    const existingSelection = this.rescheduleSelections()[bookingKey];
-
-    if (existingSelection) {
-      return existingSelection;
-    }
-
-    const selectedDate = moment(booking.date).isValid()
-      ? moment(booking.date).format('YYYY-MM-DD')
-      : this.createDefaultRescheduleSelection().date;
-
-    const bookingTimeOption = this.formatBookingTimeOption(booking);
-    const selectedTime = this.rescheduleTimeOptions().includes(bookingTimeOption)
-      ? bookingTimeOption
-      : this.createDefaultRescheduleSelection().time;
-
-    return {
-      date: selectedDate,
-      time: selectedTime,
-    };
+    return this.rescheduleSelections()[booking.id] ?? { date: '', time: '' };
   }
+
+  public getAvailableRescheduleTimes(date: string): string[] {
+    const availability = this.rescheduleAvailability();
+    const selectedDate = moment(date, 'YYYY-MM-DD', true);
+    if (!availability || !selectedDate.isValid() || date < this.minimumRescheduleDate() ||
+        availability.blockedDays.includes(selectedDate.day())) {
+      return [];
+    }
+    const bookedSlots = this.bookedSlotsByDate().get(date) ?? [];
+    return availability.timePeriods.filter((period) =>
+      !isDateBlocked(date, period, availability.dateBlocks ?? []) &&
+      !bookedSlots.some((slot) => periodsOverlap(period, slot.timePeriod)),
+    ).map(formatTimePeriodOption);
+  }
+
+  readonly isRescheduleDateAvailable = (date: string): boolean =>
+    this.getAvailableRescheduleTimes(date).length > 0;
 
   public updateRescheduleSelection(
     booking: Booking,
@@ -181,6 +213,7 @@ export class AccountManagementComponent implements OnInit, OnDestroy {
       [bookingKey]: {
         ...(currentSelections[bookingKey] ?? this.getRescheduleSelection(booking)),
         [field]: value,
+        ...(field === 'date' ? { time: '' } : {}),
       },
     });
   }
@@ -191,29 +224,47 @@ export class AccountManagementComponent implements OnInit, OnDestroy {
     }
     const selection = this.getRescheduleSelection(booking);
 
-    if (!selection.date || !selection.time) {
-      this.toast.open('Vælg en ny dato og tid først', 'error');
+    if (this.rescheduleScheduleLoading() || this.rescheduleScheduleError() ||
+        !this.getAvailableRescheduleTimes(selection.date).includes(selection.time)) {
+      this.toast.open('Vælg en ledig dato og tid først', 'error');
       return;
     }
 
     this.pendingBookingRequests.update((requests) => ({ ...requests, [booking.id]: 'reschedule' }));
     try {
+      const preview = await this.bookingFunctions.calculateCancellationFee(booking.id);
+      const feeText = preview.feeOre > 0
+        ? `Der beregnes et gebyr på ${(preview.feeOre / 100).toLocaleString('da-DK')} kr.`
+        : 'Der beregnes ikke gebyr.';
+      if (!confirm(
+        `Bekræft ombooking?\n\n` +
+        `Fra: ${this.formatBookingDate(preview.bookingDate)} ${formatTimePeriodOption(preview.bookingTimePeriod)}\n` +
+        `Til: ${this.formatBookingDate(selection.date)} ${selection.time}\n\n${feeText}`,
+      )) {
+        return;
+      }
       const result = await this.bookingFunctions.rescheduleBooking(
         booking.id,
         selection.date,
         selection.time,
+        { date: preview.bookingDate, timePeriod: preview.bookingTimePeriod },
       );
       this.allBookings.update((bookings) =>
         bookings.map((item) => item.id === booking.id
-          ? { ...item, date: result.date, timePeriod: result.timePeriod, status: 'confirmed' }
+          ? { ...item, date: result.date, timePeriod: result.timePeriod }
           : item),
       );
-      this.toast.open(
-        result.feeOre > 0
-          ? `Bookingen er ombooket. Der er registreret et gebyr på ${(result.feeOre / 100).toLocaleString('da-DK')} kr.`
-          : 'Bookingen er ombooket',
-        'success',
-      );
+      if (result.notificationWarning) {
+        this.toast.open(result.notificationWarning, 'warning');
+      } else {
+        this.toast.open(
+          result.feeOre > 0
+            ? `Bookingen er ombooket. Der er registreret et gebyr på ${(result.feeOre / 100).toLocaleString('da-DK')} kr.`
+            : 'Bookingen er ombooket',
+          'success',
+        );
+      }
+      await this.loadRescheduleSchedule();
     } catch (error) {
       this.toast.open(error instanceof Error ? error.message : 'Bookingen kunne ikke ombookes', 'error');
     } finally {
@@ -262,17 +313,84 @@ export class AccountManagementComponent implements OnInit, OnDestroy {
   async ngOnInit(): Promise<void> {
     this.scheduleTodayUpdate();
     this.document.addEventListener('visibilitychange', this.refreshToday);
-    try {
-      const availability = await this.bookingFunctions.getBookingAvailability();
-      this.rescheduleTimeOptions.set(availability.timePeriods.map(formatTimePeriodOption));
-    } catch {
-      this.toast.open('Bookingstiderne kunne ikke hentes. Standardtider vises.', 'warning');
-    }
+    await this.loadRescheduleSchedule();
+    await this.loadFees();
 
     const initialProfile = this.authFunctions.currentUserProfile();
 
     if (initialProfile?.uid) {
       this.applyProfile(initialProfile);
+    }
+  }
+
+  async loadFees(): Promise<void> {
+    if (this.feesLoading()) return;
+    this.feesLoading.set(true);
+    this.feesError.set('');
+    try {
+      const [fees, payments] = await Promise.all([
+        this.bookingFunctions.getMyFees(),
+        this.bookingFunctions.getMyPayments(),
+      ]);
+      this.fees.set(fees as unknown as FeeRecord[]);
+      this.payments.set(payments as unknown as PaymentRecord[]);
+    } catch (error) {
+      this.feesError.set(error instanceof Error ? error.message : 'Gebyrer og betalinger kunne ikke hentes');
+    } finally {
+      this.feesLoading.set(false);
+    }
+  }
+
+  formatOre(amountOre: number): string {
+    return (amountOre / 100).toLocaleString('da-DK', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+  }
+
+  formatFeeStatus(status: string): string {
+    const labels: Record<string, string> = {
+      pending: 'Afventer', attached: 'Knyttet til betaling', paid: 'Betalt',
+      waived: 'Frafaldet', cancelled: 'Annulleret',
+    };
+    return labels[status] ?? status;
+  }
+
+  formatPaymentStatus(status: string): string {
+    const labels: Record<string, string> = {
+      pending: 'Afventer', partially_paid: 'Delvist betalt', paid: 'Betalt',
+      overdue: 'Forfalden', cancelled: 'Annulleret', refunded: 'Refunderet',
+    };
+    return labels[status] ?? status;
+  }
+
+  async loadRescheduleSchedule(): Promise<void> {
+    if (this.rescheduleScheduleLoading()) {
+      return;
+    }
+    this.rescheduleScheduleLoading.set(true);
+    this.rescheduleScheduleError.set('');
+    try {
+      const [availability, bookedSlots] = await Promise.all([
+        this.bookingFunctions.getBookingAvailability(),
+        this.bookingFunctions.getBookedSlots(),
+      ]);
+      this.rescheduleAvailability.set(availability);
+      this.rescheduleBookedSlots.set(bookedSlots);
+      this.rescheduleSelections.update((selections) =>
+        Object.fromEntries(Object.entries(selections).map(([id, selection]) => [
+          id,
+          this.getAvailableRescheduleTimes(selection.date).includes(selection.time)
+            ? selection
+            : { ...selection, time: '' },
+        ])),
+      );
+    } catch {
+      this.rescheduleAvailability.set(null);
+      this.rescheduleBookedSlots.set([]);
+      this.rescheduleScheduleError.set('Ledige tider kunne ikke hentes. Prøv igen.');
+    } finally {
+      this.rescheduleScheduleLoading.set(false);
     }
   }
 

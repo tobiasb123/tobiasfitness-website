@@ -52,7 +52,10 @@ describe('AccountManagementComponent bookings', () => {
         { provide: BookingFacade, useValue: { getBookings } },
         {
           provide: BookingFunctionsService,
-          useValue: { getBookingAvailability: vi.fn().mockResolvedValue({ timePeriods: [] }) },
+          useValue: {
+            getBookingAvailability: vi.fn().mockResolvedValue({ timePeriods: [], blockedDays: [], dateBlocks: [] }),
+            getBookedSlots: vi.fn().mockResolvedValue([]),
+          },
         },
         { provide: ToastService, useValue: { open: vi.fn() } },
       ],
@@ -108,7 +111,10 @@ describe('AccountManagementComponent bookings', () => {
         { provide: BookingFacade, useValue: { getBookings: () => bookings.asObservable() } },
         {
           provide: BookingFunctionsService,
-          useValue: { getBookingAvailability: vi.fn().mockResolvedValue({ timePeriods: [] }) },
+          useValue: {
+            getBookingAvailability: vi.fn().mockResolvedValue({ timePeriods: [], blockedDays: [], dateBlocks: [] }),
+            getBookedSlots: vi.fn().mockResolvedValue([]),
+          },
         },
         { provide: ToastService, useValue: { open: vi.fn() } },
       ],
@@ -150,8 +156,10 @@ describe('AccountManagementComponent bookings', () => {
     }
   });
 
-  it('warns when availability cannot be loaded', async () => {
-    const toast = { open: vi.fn() };
+  it('disables rescheduling on schedule failure and allows retrying', async () => {
+    const getBookingAvailability = vi.fn()
+      .mockRejectedValueOnce(new Error('Unavailable'))
+      .mockResolvedValue({ timePeriods: [], blockedDays: [], dateBlocks: [] });
     await TestBed.configureTestingModule({
       imports: [AccountManagementComponent],
       providers: [
@@ -160,20 +168,244 @@ describe('AccountManagementComponent bookings', () => {
         { provide: BookingFacade, useValue: { getBookings: () => new BehaviorSubject([]) } },
         {
           provide: BookingFunctionsService,
-          useValue: { getBookingAvailability: vi.fn().mockRejectedValue(new Error('Unavailable')) },
+          useValue: {
+            getBookingAvailability,
+            getBookedSlots: vi.fn().mockResolvedValue([]),
+            getMyFees: vi.fn().mockResolvedValue([]),
+            getMyPayments: vi.fn().mockResolvedValue([]),
+          },
+        },
+        { provide: ToastService, useValue: { open: vi.fn() } },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AccountManagementComponent);
+    fixture.detectChanges();
+    await vi.waitFor(() => expect(fixture.componentInstance.rescheduleScheduleLoading()).toBe(false));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).toContain(
+      'Ledige tider kunne ikke hentes',
+    );
+    await fixture.componentInstance.loadRescheduleSchedule();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.rescheduleScheduleError()).toBe('');
+    expect(getBookingAvailability).toHaveBeenCalledTimes(2);
+    fixture.destroy();
+  });
+
+  it('offers only available times and clears a selection that becomes unavailable', async () => {
+    const date = moment().add(14, 'days').format('YYYY-MM-DD');
+    const blockedDate = moment(date).add(1, 'day').format('YYYY-MM-DD');
+    const blockedDay = moment(date).add(2, 'days');
+    const partiallyBlockedDate = moment(date).add(3, 'days').format('YYYY-MM-DD');
+    const item = booking('one', 'user-1', '2099-01-01');
+    const periods = [
+      { start: { hour: '09', minute: '00' }, end: { hour: '10', minute: '00' } },
+      { start: { hour: '10', minute: '00' }, end: { hour: '11', minute: '00' } },
+      { start: { hour: '11', minute: '00' }, end: { hour: '12', minute: '00' } },
+    ];
+    const occupied = {
+      date, timePeriod: { start: { hour: '09', minute: '30' }, end: { hour: '10', minute: '30' } },
+    };
+    const getBookedSlots = vi.fn()
+      .mockResolvedValueOnce([occupied])
+      .mockResolvedValueOnce([occupied, { date, timePeriod: periods[2] }])
+      .mockRejectedValueOnce(new Error('Unavailable'));
+    await TestBed.configureTestingModule({
+      imports: [AccountManagementComponent],
+      providers: [
+        provideRouter([]),
+        { provide: AuthFunctionsService, useValue: { currentUserProfile: signal(profile) } },
+        { provide: BookingFacade, useValue: { getBookings: () => new BehaviorSubject([item]) } },
+        {
+          provide: BookingFunctionsService,
+          useValue: {
+            getBookingAvailability: vi.fn().mockResolvedValue({
+              timePeriods: periods,
+              blockedDays: [blockedDay.day()],
+              dateBlocks: [
+                { date: blockedDate, timePeriod: null },
+                { date: partiallyBlockedDate, timePeriod: occupied.timePeriod },
+              ],
+            }),
+            getBookedSlots,
+          },
+        },
+        { provide: ToastService, useValue: { open: vi.fn() } },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AccountManagementComponent);
+    try {
+      fixture.detectChanges();
+      await vi.waitFor(() => expect(fixture.componentInstance.rescheduleScheduleLoading()).toBe(false));
+      const component = fixture.componentInstance;
+      fixture.detectChanges();
+      const trigger = fixture.nativeElement.querySelector('#reschedule-date-one') as HTMLButtonElement;
+      trigger.click();
+      fixture.detectChanges();
+      if (date.slice(0, 7) !== component.minimumRescheduleDate().slice(0, 7)) {
+        fixture.nativeElement.querySelector('[aria-label="Næste måned"]').click();
+        fixture.detectChanges();
+      }
+      const availableDate = fixture.nativeElement.querySelector(`[data-date="${date}"]`) as HTMLButtonElement;
+      expect(availableDate.disabled).toBe(false);
+      availableDate.click();
+      fixture.detectChanges();
+      expect(component.getRescheduleSelection(item).date).toBe(date);
+      expect(component.getAvailableRescheduleTimes(date)).toEqual(['11:00 - 12:00']);
+      expect(component.getAvailableRescheduleTimes(blockedDate)).toEqual([]);
+      expect(component.getAvailableRescheduleTimes(blockedDay.format('YYYY-MM-DD'))).toEqual([]);
+      expect(component.getAvailableRescheduleTimes(partiallyBlockedDate)).toEqual(['11:00 - 12:00']);
+      expect(component.getAvailableRescheduleTimes(moment().add(1, 'day').format('YYYY-MM-DD'))).toEqual([]);
+      const select = fixture.nativeElement.querySelector('#reschedule-time-one') as HTMLSelectElement;
+      expect(Array.from(select.options).map((option) => option.value)).toEqual(['', '11:00 - 12:00']);
+      component.updateRescheduleSelection(item, 'time', '11:00 - 12:00');
+      trigger.click();
+      fixture.detectChanges();
+      await component.loadRescheduleSchedule();
+      fixture.detectChanges();
+      expect(component.getRescheduleSelection(item).time).toBe('');
+      expect(fixture.nativeElement.querySelector(`[data-date="${date}"]`).disabled).toBe(true);
+      expect(fixture.nativeElement.querySelector('.reschedule-button').disabled).toBe(true);
+      expect(fixture.nativeElement.textContent).toContain('Der er ingen ledige tider på den valgte dato.');
+      await component.loadRescheduleSchedule();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('#reschedule-date-one').disabled).toBe(true);
+      expect(fixture.nativeElement.querySelector('.reschedule-button').disabled).toBe(true);
+      expect(fixture.nativeElement.textContent).toContain('Ledige tider kunne ikke hentes');
+    } finally {
+      fixture.destroy();
+    }
+  });
+
+  it('previews and confirms rescheduling before submitting the server-checked original time', async () => {
+    const item = { ...booking('one', 'user-1', '2099-01-01'), status: 'awaiting_contract' as const };
+    const original = {
+      date: '2099-01-02',
+      timePeriod: { start: { hour: '11', minute: '00' }, end: { hour: '12', minute: '00' } },
+    };
+    let resolvePreview!: (value: {
+      feeOre: number; hoursUntilStart: number; thresholdHours: number;
+      bookingDate: string; bookingTimePeriod: Booking['timePeriod'];
+    }) => void;
+    const preview = new Promise<{
+      feeOre: number; hoursUntilStart: number; thresholdHours: number;
+      bookingDate: string; bookingTimePeriod: Booking['timePeriod'];
+    }>((resolve) => { resolvePreview = resolve; });
+    const calculateCancellationFee = vi.fn().mockReturnValue(preview);
+    const rescheduleBooking = vi.fn().mockResolvedValue({
+      id: item.id, date: '2099-01-03', timePeriod: original.timePeriod, feeOre: 0,
+    });
+    const confirmDialog = vi.spyOn(globalThis, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const toast = { open: vi.fn() };
+    await TestBed.configureTestingModule({
+      imports: [AccountManagementComponent],
+      providers: [
+        provideRouter([]),
+        { provide: AuthFunctionsService, useValue: { currentUserProfile: signal(profile) } },
+        { provide: BookingFacade, useValue: { getBookings: () => new BehaviorSubject([item]) } },
+        {
+          provide: BookingFunctionsService,
+          useValue: {
+            getBookingAvailability: vi.fn().mockResolvedValue({
+              timePeriods: [original.timePeriod], blockedDays: [], dateBlocks: [],
+            }),
+            getBookedSlots: vi.fn().mockResolvedValue([]),
+            calculateCancellationFee,
+            rescheduleBooking,
+          },
         },
         { provide: ToastService, useValue: toast },
       ],
     }).compileComponents();
     const fixture = TestBed.createComponent(AccountManagementComponent);
-    fixture.detectChanges();
-    await vi.waitFor(() =>
+    try {
+      fixture.detectChanges();
+      await vi.waitFor(() => expect(fixture.componentInstance.rescheduleScheduleLoading()).toBe(false));
+      const component = fixture.componentInstance;
+      component.updateRescheduleSelection(item, 'date', '2099-01-03');
+      component.updateRescheduleSelection(item, 'time', '11:00 - 12:00');
+      const firstAttempt = component.sendRescheduleMail(item);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('#reschedule-date-one').disabled).toBe(true);
+      expect(fixture.nativeElement.querySelector('#reschedule-time-one').disabled).toBe(true);
+      void component.sendRescheduleMail(item);
+      expect(calculateCancellationFee).toHaveBeenCalledOnce();
+      resolvePreview({
+        feeOre: 0, hoursUntilStart: 48, thresholdHours: 24,
+        bookingDate: original.date, bookingTimePeriod: original.timePeriod,
+      });
+      await firstAttempt;
+      expect(confirmDialog).toHaveBeenCalledWith(expect.stringContaining('02-01-2099 11:00 - 12:00'));
+      expect(confirmDialog).toHaveBeenCalledWith(expect.stringContaining('03-01-2099 11:00 - 12:00'));
+      expect(confirmDialog).toHaveBeenCalledWith(expect.stringContaining('Der beregnes ikke gebyr.'));
+      expect(rescheduleBooking).not.toHaveBeenCalled();
+      expect(component.pendingBookingRequests()[item.id]).toBeUndefined();
+
+      await component.sendRescheduleMail(item);
+      expect(rescheduleBooking).toHaveBeenCalledOnce();
+      expect(rescheduleBooking).toHaveBeenCalledWith(item.id, '2099-01-03', '11:00 - 12:00', original);
+      expect(component.bookings()[0].status).toBe('awaiting_contract');
+      expect(component.bookings()[0].date).toBe('2099-01-03');
+      toast.open.mockClear();
+      confirmDialog.mockReturnValue(true);
+      rescheduleBooking.mockResolvedValueOnce({
+        id: item.id, date: '2099-01-04', timePeriod: original.timePeriod, feeOre: 0,
+        notificationWarning: 'Din booking er ombooket, men bekræftelsesmailen kunne ikke sendes.',
+      });
+      component.updateRescheduleSelection(item, 'date', '2099-01-04');
+      component.updateRescheduleSelection(item, 'time', '11:00 - 12:00');
+      await component.sendRescheduleMail(item);
+      expect(component.bookings()[0].date).toBe('2099-01-04');
+      expect(toast.open).toHaveBeenCalledOnce();
       expect(toast.open).toHaveBeenCalledWith(
-        'Bookingstiderne kunne ikke hentes. Standardtider vises.',
-        'warning',
-      ),
-    );
-    fixture.destroy();
+        'Din booking er ombooket, men bekræftelsesmailen kunne ikke sendes.', 'warning',
+      );
+    } finally {
+      fixture.destroy();
+      confirmDialog.mockRestore();
+    }
+  });
+
+  it('does not request confirmation or reschedule when the fee preview fails', async () => {
+    const item = booking('one', 'user-1', '2099-01-01');
+    const toast = { open: vi.fn() };
+    const rescheduleBooking = vi.fn();
+    const confirmDialog = vi.spyOn(globalThis, 'confirm');
+    await TestBed.configureTestingModule({
+      imports: [AccountManagementComponent],
+      providers: [
+        provideRouter([]),
+        { provide: AuthFunctionsService, useValue: { currentUserProfile: signal(profile) } },
+        { provide: BookingFacade, useValue: { getBookings: () => new BehaviorSubject([item]) } },
+        {
+          provide: BookingFunctionsService,
+          useValue: {
+            getBookingAvailability: vi.fn().mockResolvedValue({
+              timePeriods: [item.timePeriod], blockedDays: [], dateBlocks: [],
+            }),
+            getBookedSlots: vi.fn().mockResolvedValue([]),
+            calculateCancellationFee: vi.fn().mockRejectedValue(new Error('Kontakt TBFitness')),
+            rescheduleBooking,
+          },
+        },
+        { provide: ToastService, useValue: toast },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AccountManagementComponent);
+    try {
+      fixture.detectChanges();
+      await vi.waitFor(() => expect(fixture.componentInstance.rescheduleScheduleLoading()).toBe(false));
+      fixture.componentInstance.updateRescheduleSelection(item, 'date', '2099-01-03');
+      fixture.componentInstance.updateRescheduleSelection(item, 'time', '09:00 - 10:00');
+      await fixture.componentInstance.sendRescheduleMail(item);
+      expect(confirmDialog).not.toHaveBeenCalled();
+      expect(rescheduleBooking).not.toHaveBeenCalled();
+      expect(toast.open).toHaveBeenCalledWith('Kontakt TBFitness', 'error');
+      expect(fixture.componentInstance.pendingBookingRequests()[item.id]).toBeUndefined();
+    } finally {
+      fixture.destroy();
+      confirmDialog.mockRestore();
+    }
   });
 
   it('prevents duplicate profile saves and re-enables saving after failure', async () => {
@@ -194,7 +426,10 @@ describe('AccountManagementComponent bookings', () => {
         { provide: BookingFacade, useValue: { getBookings: () => new BehaviorSubject([]) } },
         {
           provide: BookingFunctionsService,
-          useValue: { getBookingAvailability: vi.fn().mockResolvedValue({ timePeriods: [] }) },
+          useValue: {
+            getBookingAvailability: vi.fn().mockResolvedValue({ timePeriods: [], blockedDays: [], dateBlocks: [] }),
+            getBookedSlots: vi.fn().mockResolvedValue([]),
+          },
         },
         { provide: ToastService, useValue: toast },
       ],

@@ -65,14 +65,23 @@
         font-weight: 600;
       }
 
+      input,
       textarea {
         width: 100%;
-        min-height: 120px;
         padding: 12px;
         border: 1px solid #94a3b8;
         border-radius: 4px;
         color: #0f172a;
         font: inherit;
+        box-sizing: border-box;
+      }
+
+      input {
+        min-height: 44px;
+      }
+
+      textarea {
+        min-height: 120px;
         resize: vertical;
       }
     }

@@ -1,23 +1,19 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterModule } from '@angular/router';
-import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { FirebaseService } from '@modules/firebase';
-import { AuthFunctionsService } from '@modules/auth';
 import { ToastService } from '../core/services/toast/toast.service';
 import { ConsentSummary, ContractService, ContractSummary } from './services/contract.service';
 
 @Component({
   selector: 'app-contract',
-  imports: [ReactiveFormsModule, RouterModule],
+  imports: [RouterModule],
   templateUrl: './contract.component.html',
   styleUrl: './contract.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ContractComponent {
-  routeToken = signal('');
   private readonly route = inject(ActivatedRoute);
   private readonly contracts = inject(ContractService);
-  private readonly auth = inject(AuthFunctionsService);
   private readonly firebase = inject(FirebaseService);
   private readonly toast = inject(ToastService);
 
@@ -36,25 +32,10 @@ export class ContractComponent {
   readonly guardianMessage = signal('');
   readonly guardianNeedsSignIn = signal(false);
 
-  readonly form = new FormGroup({
-    accepted: new FormControl(false, [Validators.requiredTrue]),
-    healthConsent: new FormControl(false),
-    imageConsent: new FormControl(false),
-    marketingMaterials: new FormControl('', []),
-    startBeforeCoolingOff: new FormControl(false),
-    fullName: new FormControl('', [Validators.required, Validators.pattern(/.*\S.*\S.*/)]),
-  });
-
-  readonly guardianForm = new FormGroup({
-    accepted: new FormControl(false, [Validators.requiredTrue]),
-    fullName: new FormControl('', [Validators.required, Validators.pattern(/.*\S.*\S.*/)]),
-  });
-
   async ngOnInit(): Promise<void> {
     const token = this.route.snapshot.paramMap.get('token');
     if (token) {
       this.guardianMode.set(true);
-      this.routeToken.set(token);
       this.pending.set(true);
       try {
         const auth = this.firebase.getAuth();
@@ -100,69 +81,6 @@ export class ContractComponent {
     }
   }
 
-  async signContract(event?: SubmitEvent): Promise<void> {
-    event?.preventDefault();
-    const contract = this.selectedContract();
-    if (!contract || this.pending()) {
-      return;
-    }
-    if (this.form.invalid) {
-      this.form.markAllAsTouched();
-      this.toast.open('Kontrakten og de relevante felter skal accepteres aktivt.', 'error');
-      return;
-    }
-    const authUser = this.firebase.getAuth().currentUser;
-    if (!authUser?.emailVerified) {
-      this.toast.open('Din e-mailadresse skal bekræftes, før du kan underskrive.', 'error');
-      return;
-    }
-    this.pending.set(true);
-    try {
-      const contractId = contract.id;
-      if (this.form.controls.healthConsent.value) {
-        await this.contracts.registerConsent({
-          contractId,
-          type: 'health',
-          granted: true,
-          details: { purpose: 'Sikker træningsplanlægning' },
-        });
-      }
-      if (this.form.controls.imageConsent.value) {
-        await this.contracts.registerConsent({
-          contractId,
-          type: 'image_video',
-          granted: true,
-          details: {
-            materials: this.form.controls.marketingMaterials.value
-              ? [this.form.controls.marketingMaterials.value]
-              : [],
-            platforms: ['TBFitness\' hjemmeside', 'organiske sociale medier'],
-          },
-        });
-      }
-      if (this.form.controls.startBeforeCoolingOff.value) {
-        await this.contracts.registerConsent({
-          contractId,
-          type: 'start_before_cooling_off',
-          granted: true,
-          details: { requestedStartBeforeCoolingOffExpiry: true },
-        });
-      }
-      await this.contracts.signContract({
-        contractId,
-        fullName: this.form.controls.fullName.value ?? '',
-        accepted: true,
-        idempotencyKey: crypto.randomUUID(),
-      });
-      this.toast.open('Kontrakten er underskrevet.', 'success');
-      await this.loadContractData();
-    } catch (error) {
-      this.toast.open(error instanceof Error ? error.message : 'Kontrakten kunne ikke underskrives.', 'error');
-    } finally {
-      this.pending.set(false);
-    }
-  }
-
   async revokeConsent(consent: ConsentSummary): Promise<void> {
     this.pending.set(true);
     try {
@@ -190,31 +108,4 @@ export class ContractComponent {
     }
   }
 
-  async signGuardianContract(token: string, event?: SubmitEvent): Promise<void> {
-    event?.preventDefault();
-    const invitation = this.guardianContract();
-    if (!invitation || this.pending()) return;
-    if (this.guardianForm.invalid) {
-      this.guardianForm.markAllAsTouched();
-      return;
-    }
-    this.pending.set(true);
-    try {
-      await this.contracts.signGuardianContract({
-        invitationId: invitation.invitationId,
-        token,
-        fullName: this.guardianForm.controls.fullName.value ?? '',
-      });
-      this.toast.open('Værgeunderskriften er registreret.', 'success');
-    } catch (error) {
-      this.toast.open(error instanceof Error ? error.message : 'Underskriften kunne ikke registreres.', 'error');
-    } finally {
-      this.pending.set(false);
-    }
-  }
-
-  profileName(): string {
-    const profile = this.auth.currentUserProfile();
-    return `${profile?.firstName ?? ''} ${profile?.lastName ?? ''}`.trim();
-  }
 }

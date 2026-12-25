@@ -12,6 +12,7 @@ import {
 import { FirebaseService } from '@modules/firebase';
 
 export type BookingCreationResult = Booking & { notificationWarning?: string };
+export type BookingCreationRequest = BookingBase & { expectedPriceOre?: number };
 
 @Injectable({
   providedIn: 'root',
@@ -31,8 +32,8 @@ export class BookingFunctionsService {
     return this.firbaseService.httpGetPublic<BookedSlot[]>('booking-getBookedSlots');
   }
 
-  public async newBooking(booking: BookingBase): Promise<BookingCreationResult> {
-    return this.firbaseService.httpPost<BookingBase, BookingCreationResult>('booking-newBooking', booking);
+  public async newBooking(booking: BookingCreationRequest): Promise<BookingCreationResult> {
+    return this.firbaseService.httpPost<BookingCreationRequest, BookingCreationResult>('booking-newBooking', booking);
   }
 
   public async reserveBookingSlot(
@@ -82,10 +83,22 @@ export class BookingFunctionsService {
 
   public async calculateCancellationFee(
     bookingId: string,
-  ): Promise<{ feeOre: number; hoursUntilStart: number; thresholdHours: number }> {
+  ): Promise<{
+    feeOre: number;
+    hoursUntilStart: number;
+    thresholdHours: number;
+    bookingDate: string;
+    bookingTimePeriod: TimePeriod;
+  }> {
     return this.firbaseService.httpPost<
       { bookingId: string },
-      { feeOre: number; hoursUntilStart: number; thresholdHours: number }
+      {
+        feeOre: number;
+        hoursUntilStart: number;
+        thresholdHours: number;
+        bookingDate: string;
+        bookingTimePeriod: TimePeriod;
+      }
     >('booking-calculateCancellationFee', { bookingId });
   }
 
@@ -93,15 +106,35 @@ export class BookingFunctionsService {
     bookingId: string,
     requestedDate: string,
     requestedTime: string,
-  ): Promise<{ id: string; date: string; timePeriod: TimePeriod; feeOre: number }> {
+    expectedBooking: { date: string; timePeriod: TimePeriod },
+  ): Promise<{
+    id: string;
+    date: string;
+    timePeriod: TimePeriod;
+    feeOre: number;
+    notificationWarning?: string;
+  }> {
     return this.firbaseService.httpPost<
-      { bookingId: string; requestedDate: string; requestedTime: string; confirmed: true },
-      { id: string; date: string; timePeriod: TimePeriod; feeOre: number }
+      {
+        bookingId: string;
+        requestedDate: string;
+        requestedTime: string;
+        confirmed: true;
+        expectedBooking: { date: string; timePeriod: TimePeriod };
+      },
+      {
+        id: string;
+        date: string;
+        timePeriod: TimePeriod;
+        feeOre: number;
+        notificationWarning?: string;
+      }
     >('booking-rescheduleBooking', {
       bookingId,
       requestedDate,
       requestedTime,
       confirmed: true,
+      expectedBooking,
     });
   }
 
@@ -119,5 +152,13 @@ export class BookingFunctionsService {
       'booking-sendCancellationMail',
       request,
     );
+  }
+
+  public async getMyFees(): Promise<Array<Record<string, unknown> & { id: string }>> {
+    return this.firbaseService.httpGet('fees-getMyFees');
+  }
+
+  public async getMyPayments(): Promise<Array<Record<string, unknown> & { id: string }>> {
+    return this.firbaseService.httpGet('fees-getMyPayments');
   }
 }

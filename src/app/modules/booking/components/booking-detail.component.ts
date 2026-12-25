@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, effect, ElementRef, injec
 import { ActivatedRoute, RouterModule } from '@angular/router';
 import { Booking } from '@models/booking/interfaces';
 import { BookingFunctionsService } from '@modules/booking';
+import { formatPriceOre } from '../../core/helpers/format-price';
 
 @Component({
   selector: 'app-booking-detail',
@@ -11,6 +12,7 @@ import { BookingFunctionsService } from '@modules/booking';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class BookingDetailComponent implements OnInit {
+  readonly formatOre = formatPriceOre;
   private readonly route = inject(ActivatedRoute);
   private readonly bookingFunctions = inject(BookingFunctionsService);
 

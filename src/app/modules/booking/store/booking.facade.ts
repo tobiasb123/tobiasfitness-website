@@ -43,6 +43,7 @@ export class BookingFacade {
         date: booking.date,
         timePeriod: booking.timePeriod,
         service: booking.service,
+        ...(booking.trainingProgramId ? { trainingProgramId: booking.trainingProgramId } : {}),
       },
     };
 

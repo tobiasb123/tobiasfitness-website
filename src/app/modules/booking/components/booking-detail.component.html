@@ -19,6 +19,10 @@
       <dt>Sluttid</dt><dd>{{ item.timePeriod.end.hour }}:{{ item.timePeriod.end.minute }}</dd>
       <dt>Status</dt><dd>{{ bookingStatusLabel(item.status) }}</dd>
       <dt>Betalingsstatus</dt><dd>{{ paymentStatusLabel(item.paymentStatus) }}</dd>
+      @if (item.priceEstimate; as price) {
+        <dt>Forløbsønske</dt><dd>{{ price.months }} måned(er), {{ price.sessionsPerWeek }} træning(er) om ugen</dd>
+        <dt>Prisoverslag</dt><dd>{{ formatOre(price.totalPriceOre) }} kr. (ikke en indgået aftale)</dd>
+      }
       @if (item.snapshot?.location) {
         <dt>Lokation</dt><dd>{{ item.snapshot.location }}</dd>
       }

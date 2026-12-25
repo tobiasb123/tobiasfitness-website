@@ -47,7 +47,10 @@ all three supporting emulators and the demo project.
 
 With the emulators running, `npm run emulators:test` checks local mail, emulator isolation,
 booking with and without a description, and reservation ownership and concurrent conflicts.
-It also checks access to guardian invitations.
+It also checks access to guardian invitations and the contract source snapshot.
+On a freshly started empty emulator only, `node functions\test\emulator-contract-draft.test.cjs`
+tests template immutability and disabled signing. It creates and removes the draft template;
+do not run it alongside other users or tests.
 The Firestore emulator can close a transaction during concurrent schedule changes. The demo
 environment retries that specific error if it occurs in the transaction callback; commit failures
 and production transactions are never retried by this emulator-specific handling. A retry limit
@@ -61,11 +64,53 @@ production. Some pages may use external assets; only use fictitious data. The up
 endpoint requires a matching reservation; any eventual release must coordinate the frontend,
 Functions and Firestore indexes. These changes have not been deployed.
 
-Guardian invitations require the guardian to sign in with the invited, verified email address
-before the contract is displayed. After signing in or verifying the address, reopen the
-invitation link. Guardian signing and the contract implementation are still incomplete and
-must not be used for real agreements. The guardian-access change requires coordinated frontend
-and Functions deployment if it is eventually released.
+Customer rescheduling checks the same selectable dates and periods as a new booking, and
+rejects unchanged, already started or past appointments. Customers confirm the original time,
+new time and fee before submitting. The backend rejects a change if the original time has
+changed since the preview. Fee calculation and calendar synchronization remain incomplete;
+do not use this flow for real bookings. Deploy the frontend and Functions together because
+rescheduling requires the confirmed original time.
+The calendar marks dates with no available times using the last loaded schedule, excluding
+blocked periods, bookings and active reservations. Customers can refresh the schedule; the
+server checks the selected time again when submitting.
+After rescheduling, a confirmation email is sent to the customer's current Firebase Auth
+email address. If it cannot be sent, the saved change is retained and the customer is warned.
+Cancellation and rescheduling less than 24 hours before the appointment are temporarily
+unavailable online: the current booking price is not a trusted agreed hourly price. Customers
+must contact TBFitness instead. The backend checks this again when the change is submitted.
+Manual fee and payment management is available to administrators in the demo environment.
+Fees can be registered, waived or attached to a monthly payment. Waivers and fee/payment
+changes record the administrator identity and timestamp. Customer fee and payment overviews
+are read-only. This does not implement online payment.
+
+The admin menu's **Pristilbud** saves customer-specific draft quotes for 1–12 months and 1–4
+weekly sessions, including an optional individual percentage discount. The base price is
+500 kr. per hour and four weeks per month; the length discount increases by 5 percentage
+points for each month after the first, up to 30%. The individual discount is applied after
+the length discount. Prices are calculated on the server in øre; the hourly rate is rounded
+to the nearest øre and any monthly division remainder is assigned to the last month.
+Booking shows the same standard-price estimate for services other than special meetings and
+stores a server-calculated estimate. Booking still only reserves the first appointment; it
+does not create an agreement or activate a training program. Quotes and estimates are not
+accepted contracts, payment records or trusted fee prices. Automatic fees and changes less
+than 24 hours before a booking remain unavailable. The existing manual fee screen uses
+exercise-program IDs, not agreement IDs, and must not be used for real charges. Existing
+draft quotes retain their original prices.
+In **Pristilbud**, an administrator can link a draft quote to the customer's matching first
+booking and create a pending customer program. Its proposed price snapshot is stored separately
+from exercise programs. The quote and booking can only be linked once; retrying the same
+request returns the existing program. No agreement is accepted, program activated, credit
+reserved or payment created by this step. Manual fee/payment management still uses exercise
+programs and remains a demo until it is migrated to signed customer programs. Later changes
+or cancellation of the linked first booking do not yet update the pending program.
+After `npm --prefix functions run build`, run `npm run test:pricing` for the pricing unit tests.
+
+Contract v1.2 is a draft. Its 21 sections are transcribed from the source DOCX, including its
+unfilled fields; customer details are currently shown separately. New customer and guardian
+signatures, consent registration and guardian invitations are disabled until the signing, consent
+and PDF flows are complete. Existing consents can still be withdrawn. Existing guardian invitations
+require the invited, verified email address to view
+the draft. No contract functionality should be used for real agreements.
 
 To start a local development server, run:
 

@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { CdkConnectedOverlay } from '@angular/cdk/overlay';
 import { By } from '@angular/platform-browser';
 import { Booking, BookingAvailability } from '@models/booking/interfaces';
+import { calculateProgramPrice } from '@models/booking/program-price';
 import { BookingFacade } from '@modules/booking';
 import { vi } from 'vitest';
 import { BookingFunctionsService } from '../../../booking/services/booking-functions/booking-functions.service';
@@ -101,6 +102,23 @@ describe('admin booking calendar', () => {
     card.click();
     fixture.detectChanges();
     expect(document.querySelector('#booking-info')?.textContent).toContain('05:00');
+    fixture.destroy();
+  });
+
+  it('shows the customer’s program preferences as an estimate in booking details', () => {
+    const fixture = TestBed.createComponent(AdminBookingsListComponent);
+    fixture.componentRef.setInput('bookings', [{
+      ...booking,
+      priceEstimate: calculateProgramPrice(3, 2, 0),
+    }]);
+    fixture.componentInstance.weekStart.set(new Date(2030, 0, 7));
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector('.booking-card') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const details = document.querySelector('#booking-info')?.textContent;
+    expect(details).toContain('3 måned(er), 2 træning(er) om ugen');
+    expect(details).toContain('10.800,00');
+    expect(details).toContain('ikke en indgået aftale');
     fixture.destroy();
   });
 

@@ -1,0 +1,43 @@
+<div class="date-picker" (keydown.escape)="closeOnEscape($event, trigger)">
+  <span class="field-label">Ny dato</span>
+  <button #trigger class="date-trigger" type="button" [id]="idPrefix()"
+    [disabled]="disabled()" [attr.aria-expanded]="open()"
+    [attr.aria-controls]="open() ? idPrefix() + '-calendar' : null"
+    (click)="toggle()">
+    <span>Ny dato: {{ selectedLabel() }}</span>
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M5 12h14" />
+      @if (!open()) { <path d="M12 5v14" /> }
+    </svg>
+  </button>
+
+  @if (open()) {
+    <div class="calendar" [id]="idPrefix() + '-calendar'" role="group" aria-label="Vælg ny dato">
+      <div class="calendar-header">
+        <button type="button" aria-label="Forrige måned" [disabled]="disabled() || !canGoBack()"
+          (click)="changeMonth(-1)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+        </button>
+        <span class="month-label" role="status" aria-live="polite">{{ monthLabel() }}</span>
+        <button type="button" aria-label="Næste måned" [disabled]="disabled()"
+          (click)="changeMonth(1)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
+        </button>
+      </div>
+      <div class="calendar-grid" role="group" aria-label="Datoer">
+        @for (weekDay of weekDays; track weekDay) {
+          <span class="weekday" aria-hidden="true">{{ weekDay }}</span>
+        }
+        @for (day of days(); track day.date) {
+          <button type="button" class="calendar-day" [class.other-month]="!day.currentMonth"
+            [class.selected]="selectedDate() === day.date" [attr.aria-label]="day.label"
+            [attr.data-date]="day.date"
+            [attr.aria-pressed]="selectedDate() === day.date"
+            [disabled]="disabled() || !day.available"
+            (click)="select(day); trigger.focus()">{{ day.day }}</button>
+        }
+      </div>
+      <p class="calendar-note">Overstregede datoer kan ikke vælges.</p>
+    </div>
+  }
+</div>

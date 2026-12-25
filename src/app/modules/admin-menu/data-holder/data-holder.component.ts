@@ -26,6 +26,8 @@ import { AdminReviewsComponent } from './admin-reviews/admin-reviews.component';
 import { AdminSidebarComponent, AdminView } from './admin-sidebar/admin-sidebar.component';
 import { AdminStatsComponent } from './admin-stats/admin-stats.component';
 import { BookingAvailabilityComponent } from './booking-availability/booking-availability.component';
+import { AdminFeesComponent } from './admin-fees/admin-fees.component';
+import { AdminPricingComponent } from './admin-pricing/admin-pricing.component';
 
 type BookingTab = 'appointments' | 'availability';
 
@@ -42,6 +44,8 @@ type BookingTab = 'appointments' | 'availability';
     AdminRecipesListComponent,
     AdminReviewsComponent,
     BookingAvailabilityComponent,
+    AdminFeesComponent,
+    AdminPricingComponent,
   ],
   templateUrl: './data-holder.component.html',
   styleUrl: './data-holder.component.scss',

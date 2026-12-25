@@ -228,6 +228,7 @@ describe('BookingComponent booking availability', () => {
     component.onServiceSelected(specialService);
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('#service-description')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('#booking-program-months')).toBeNull();
     component.dateControl.setValue('2027-01-05');
     component.timeControl.setValue('09:00 - 10:00');
     component.goToSchedule();
@@ -244,6 +245,7 @@ describe('BookingComponent booking availability', () => {
         serviceDescription: 'I need help with my training plan.',
       }),
     );
+    expect(newBooking.mock.calls[0][0].programSelection).toBeUndefined();
     fixture.destroy();
     vi.restoreAllMocks();
   });
@@ -294,6 +296,62 @@ describe('BookingComponent booking availability', () => {
     expect(navigate).not.toHaveBeenCalled();
     expect(fixture.nativeElement.querySelector('form')).not.toBeNull();
     expect(component.confirmedBooking()).toBeNull();
+    fixture.destroy();
+    vi.restoreAllMocks();
+  });
+
+  it('shows and submits a standard price estimate for selected program preferences', async () => {
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    const newBooking = vi.fn().mockResolvedValue({
+      id: 'priced-booking', uid: profile.uid, date: '2027-01-05', timePeriod: availability.timePeriods[0],
+    });
+    await TestBed.configureTestingModule({
+      imports: [BookingComponent],
+      providers: [
+        provideRouter([]),
+        { provide: AuthFunctionsService, useValue: { currentUserProfile: signal(profile) } },
+        { provide: BookingFunctionsService, useValue: {
+          getBookingAvailability: vi.fn().mockResolvedValue(availability),
+          getBookedSlots: vi.fn().mockResolvedValue([]),
+          reserveBookingSlot: vi.fn().mockResolvedValue({ id: 'reservation-price' }),
+          newBooking,
+        } },
+        { provide: BookingFacade, useValue: { newBooking: vi.fn() } },
+        { provide: ServicesFacade, useValue: {
+          getServices: () => of([]),
+          isLoadingServices: () => of(false),
+          getLoadingServicesError: () => of(''),
+        } },
+        { provide: ToastService, useValue: { open: vi.fn() } },
+      ],
+    }).compileComponents();
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const fixture = TestBed.createComponent(BookingComponent);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    await vi.waitFor(() => expect(component.scheduleLoading()).toBe(false));
+    component.onServiceSelected({
+      id: 'training', title: 'Træning', time: '60 min.', price: '500 kr.', description: '', image: '',
+    });
+    component.programMonthsControl.setValue(13);
+    component.goToSchedule();
+    expect(component.currentStep()).toBe('service');
+    component.programMonthsControl.setValue(3);
+    component.sessionsPerWeekControl.setValue(2);
+    component.dateControl.setValue('2027-01-05');
+    component.timeControl.setValue('09:00 - 10:00');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('10.800,00');
+    component.goToSchedule();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Du booker kun den første tid');
+    component.onSubmit(new Event('submit') as SubmitEvent);
+    await vi.waitFor(() => expect(newBooking).toHaveBeenCalledOnce());
+    expect(newBooking).toHaveBeenCalledWith(expect.objectContaining({
+      serviceId: 'training',
+      programSelection: { months: 3, sessionsPerWeek: 2 },
+      expectedPriceOre: 1080000,
+    }));
     fixture.destroy();
     vi.restoreAllMocks();
   });

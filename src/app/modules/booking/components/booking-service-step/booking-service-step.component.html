@@ -28,12 +28,16 @@
         <label class="service-label">{{ service.title }}</label>
         <label class="service-label">{{ service.time }}</label>
         <div class="service-pricing">
-          <label class="service-label">{{ service.price }}</label>
-          @if (discountedPrice(service); as salePrice) {
-            <div class="discount-price">
-              <strong>Tilbudspris: {{ salePrice }}</strong>
-              <span>{{ service.discountPercent }}% rabat</span>
-            </div>
+          @if (isSpecialMeetingService(service.title)) {
+            <label class="service-label">{{ service.price }}</label>
+            @if (discountedPrice(service); as salePrice) {
+              <div class="discount-price">
+                <strong>Tilbudspris: {{ salePrice }}</strong>
+                <span>{{ service.discountPercent }}% rabat</span>
+              </div>
+            }
+          } @else {
+            <label class="service-label">Pris beregnes efter valg af forløb</label>
           }
         </div>
       </div>
@@ -73,6 +77,25 @@
             </small>
           }
         </div>
+      } @else {
+        <div class="special-service-description">
+          <label for="booking-program-months">Ønsket antal måneder (1–12)</label>
+          <input id="booking-program-months" type="number" min="1" max="12" step="1" [formControl]="programMonthsControl()" required />
+          <label for="booking-program-sessions">Træninger pr. uge (1–4)</label>
+          <input id="booking-program-sessions" type="number" min="1" max="4" step="1" [formControl]="sessionsPerWeekControl()" required />
+          @if (programEstimate(); as price) {
+            <p>Prisoverslag: {{ formatOre(price.totalPriceOre) }} kr. for {{ price.sessions }} timer.</p>
+            <p>Forløbsrabat: {{ price.lengthDiscountBasisPoints / 100 }} % · Timepris: {{ formatOre(price.hourlyPriceOre) }} kr.</p>
+            <p>Månedsbeløb:
+              @for (amount of price.monthlyPaymentsOre; track $index) {
+                <span> {{ formatOre(amount) }} kr.{{ $last ? '' : ',' }}</span>
+              }
+            </p>
+            <small>Der regnes med 4 uger pr. måned. Du booker kun den første tid; forløb og aftale oprettes ikke endnu.</small>
+          } @else {
+            <p role="alert">Vælg et helt antal måneder fra 1 til 12 og træninger pr. uge fra 1 til 4.</p>
+          }
+        </div>
       }
     }
 
@@ -84,12 +107,16 @@
       <label>{{ overviewService().title }}</label>
       <label>{{ overviewService().time }}</label>
       <div class="service-pricing">
-        <label>{{ overviewService().price }}</label>
-        @if (discountedPrice(overviewService()); as salePrice) {
-          <div class="discount-price">
-            <strong>Tilbudspris: {{ salePrice }}</strong>
-            <span>{{ overviewService().discountPercent }}% rabat</span>
-          </div>
+        @if (isSpecialMeetingService(overviewService().title)) {
+          <label>{{ overviewService().price }}</label>
+          @if (discountedPrice(overviewService()); as salePrice) {
+            <div class="discount-price">
+              <strong>Tilbudspris: {{ salePrice }}</strong>
+              <span>{{ overviewService().discountPercent }}% rabat</span>
+            </div>
+          }
+        } @else {
+          <label>Pris beregnes efter valg af forløb</label>
         }
       </div>
     } @else {

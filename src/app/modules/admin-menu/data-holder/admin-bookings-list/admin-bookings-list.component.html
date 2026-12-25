@@ -335,6 +335,10 @@
                       formatTime(item.booking.timePeriod.end)
                     }}. Kunden får en mail ved ændring eller aflysning.
                   </p>
+                  @if (item.booking.priceEstimate; as price) {
+                    <p>Forløbsønske: {{ price.months }} måned(er), {{ price.sessionsPerWeek }} træning(er) om ugen.
+                      Prisoverslag: {{ formatOre(price.totalPriceOre) }} kr. Det er ikke en indgået aftale.</p>
+                  }
                   <div class="move-controls">
                     <label>
                       Ny dato

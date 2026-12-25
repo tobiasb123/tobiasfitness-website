@@ -90,7 +90,7 @@ export function reservationOverlaps(
   return expiresAt.isAfter(now) && periodsOverlap(reservationPeriod(data), period);
 }
 
-function samePeriod(first: TimePeriod, second: TimePeriod): boolean {
+export function samePeriod(first: TimePeriod, second: TimePeriod): boolean {
   return Number(first.start.hour) === Number(second.start.hour) &&
     Number(first.start.minute) === Number(second.start.minute) &&
     Number(first.end.hour) === Number(second.end.hour) &&

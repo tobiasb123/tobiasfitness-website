@@ -2,17 +2,8 @@
   @if (guardianContract(); as guardian) {
     <section class="contract-card" aria-labelledby="guardian-title">
       <h1 id="guardian-title">Værgeunderskrift</h1>
-      <p>Gennemlæs aftalen og underskriv med dit fulde navn.</p>
+      <p>Dette er en kladde. Værgeunderskrift er ikke tilgængelig endnu.</p>
       <pre class="contract-text">{{ guardian.contractText }}</pre>
-      <form [formGroup]="guardianForm" (submit)="signGuardianContract(routeToken(), $any($event))">
-        <label>
-          <input type="checkbox" [formControl]="guardianForm.controls.accepted" />
-          Jeg accepterer aftalen som værge
-        </label>
-        <label for="guardianName">Værgens fulde navn</label>
-        <input id="guardianName" type="text" autocomplete="name" [formControl]="guardianForm.controls.fullName" />
-        <button type="submit" [disabled]="pending()">Underskriv som værge</button>
-      </form>
     </section>
   } @else if (guardianMode()) {
     <section class="contract-card" aria-labelledby="guardian-title">
@@ -39,42 +30,7 @@
         <pre class="contract-text">{{ contract.acceptedDocumentText }}</pre>
 
         @if (contract.status === 'draft') {
-          <form [formGroup]="form" (submit)="signContract($any($event))">
-            <label>
-              <input type="checkbox" [formControl]="form.controls.accepted" />
-              Jeg har læst og accepterer forløbsaftalen aktivt
-            </label>
-
-            <fieldset>
-              <legend>Særskilte samtykker</legend>
-              <label>
-                <input type="checkbox" [formControl]="form.controls.healthConsent" />
-                Jeg giver samtykke til behandling af relevante helbredsoplysninger
-              </label>
-              <label>
-                <input type="checkbox" [formControl]="form.controls.imageConsent" />
-                Jeg giver samtykke til brug af billeder og videoer
-              </label>
-              <label for="marketingMaterials">Konkrete materialer eller formål</label>
-              <input id="marketingMaterials" type="text" [formControl]="form.controls.marketingMaterials" />
-              <label>
-                <input type="checkbox" [formControl]="form.controls.startBeforeCoolingOff" />
-                Jeg anmoder om opstart inden fortrydelsesfristens udløb
-              </label>
-            </fieldset>
-
-            <label for="signerName">Dit fulde navn</label>
-            <input
-              id="signerName"
-              type="text"
-              autocomplete="name"
-              [value]="profileName()"
-              [formControl]="form.controls.fullName"
-            />
-            <button type="submit" [disabled]="pending()">
-              Underskriv aftale og bekræft booking
-            </button>
-          </form>
+          <p role="status">Underskrift og nye samtykker er ikke tilgængelige endnu.</p>
         } @else if (contract.status === 'signed') {
           <button type="button" [disabled]="pending()" (click)="downloadContract()">Download kontrakt</button>
         }

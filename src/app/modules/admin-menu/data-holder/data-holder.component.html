@@ -90,6 +90,12 @@
       @case ('Anmeldelser') {
         <app-admin-reviews [profiles]="allUsers()"></app-admin-reviews>
       }
+      @case ('Gebyrer') {
+        <app-admin-fees></app-admin-fees>
+      }
+      @case ('Pristilbud') {
+        <app-admin-pricing [profiles]="allUsers()" [bookings]="bookings()"></app-admin-pricing>
+      }
     }
   </div>
 </div>

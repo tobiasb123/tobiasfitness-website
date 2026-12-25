@@ -7,7 +7,9 @@ import {
   SPECIAL_MEETING_SERVICE,
 } from '@models/booking/booking-service';
 import { Service } from '@models/booking/interfaces';
+import { ProgramPrice } from '@models/booking/program-price';
 import { LoadingSpinnerComponent } from '../../../core/components/loading-spinner/loading-spinner.component';
+import { formatPriceOre } from '../../../core/helpers/format-price';
 
 const NO_SERVICE_SELECTED: Service = {
   id: '',
@@ -26,12 +28,16 @@ const NO_SERVICE_SELECTED: Service = {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class BookingServiceStepComponent {
+  readonly formatOre = formatPriceOre;
   services = input<Service[]>([]);
   loading = input(false);
   error = input('');
   active = input(false);
   selectedService = input<Service | null>(null);
   descriptionControl = input.required<FormControl<string | null>>();
+  programMonthsControl = input.required<FormControl<number>>();
+  sessionsPerWeekControl = input.required<FormControl<number>>();
+  programEstimate = input<ProgramPrice | null>(null);
 
   serviceSelected = output<Service>();
   nextRequested = output<void>();

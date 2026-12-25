@@ -1,3 +1,4 @@
+import { formatPriceOre } from '../../../core/helpers/format-price';
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -61,6 +62,7 @@ const SWIPE_DIRECTION_THRESHOLD = 8;
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class AdminBookingsListComponent {
+  readonly formatOre = formatPriceOre;
   private readonly adminFunctions = inject(AdminFunctionsService);
   private readonly bookingFacade = inject(BookingFacade);
   private readonly toast = inject(ToastService);

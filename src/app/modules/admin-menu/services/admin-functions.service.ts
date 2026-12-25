@@ -2,12 +2,86 @@ import { inject, Injectable } from '@angular/core';
 import { UserProfile } from '@models/auth/interfaces';
 import { Booking, BookingAvailability, TimePeriod } from '@models/booking/interfaces';
 import { FirebaseService } from '@modules/firebase';
+import { ProgramPriceQuote } from '@models/booking/program-price';
+import { PendingCustomerProgram } from '@models/booking/customer-program';
 
 @Injectable({
   providedIn: 'root',
 })
 export class AdminFunctionsService {
   private firbaseService = inject(FirebaseService);
+
+  public async getPriceQuotes(): Promise<ProgramPriceQuote[]> {
+    return this.firbaseService.httpGet('pricing-getQuotes');
+  }
+
+  public async createPriceQuote(request: {
+    customerId: string;
+    months: number;
+    sessionsPerWeek: number;
+    discountBasisPoints: number;
+  }): Promise<ProgramPriceQuote> {
+    return this.firbaseService.httpPost('pricing-createQuote', request);
+  }
+
+  public async getPendingPrograms(): Promise<PendingCustomerProgram[]> {
+    return this.firbaseService.httpGet('customerPrograms-getPendingPrograms');
+  }
+
+  public async createPendingProgram(request: {
+    quoteId: string;
+    bookingId: string;
+  }): Promise<PendingCustomerProgram> {
+    return this.firbaseService.httpPost('customerPrograms-createPendingProgram', request);
+  }
+
+  public async getFees(): Promise<Array<Record<string, unknown> & { id: string }>> {
+    return this.firbaseService.httpGet('fees-getFees');
+  }
+
+  public async createFee(request: {
+    customerId: string;
+    bookingId: string;
+    trainingProgramId: string;
+    type: 'cancellation' | 'no_show';
+    originalSessionPriceOre: number;
+    percentage: number;
+    reason: string;
+  }): Promise<{ id: string; amountOre: number; status: 'pending' }> {
+    return this.firbaseService.httpPost('fees-createFee', request);
+  }
+
+  public async waiveFee(feeId: string, reason: string): Promise<{ id: string; status: 'waived' }> {
+    return this.firbaseService.httpPost('fees-waiveFee', { feeId, reason });
+  }
+
+  public async getPayments(): Promise<Array<Record<string, unknown> & { id: string }>> {
+    return this.firbaseService.httpGet('fees-getPayments');
+  }
+
+  public async createPayment(request: {
+    customerId: string;
+    trainingProgramId: string;
+    period: string;
+    baseAmountOre: number;
+  }): Promise<{ id: string; status: 'pending'; totalAmountOre: number }> {
+    return this.firbaseService.httpPost('fees-createPayment', request);
+  }
+
+  public async attachFeesToPayment(
+    paymentId: string,
+    feeIds: string[],
+  ): Promise<{ id: string; attachedFeeCount: number; feeAmountOre: number }> {
+    return this.firbaseService.httpPost('fees-attachFeesToPayment', { paymentId, feeIds });
+  }
+
+  public async markPaymentPaid(request: {
+    paymentId: string;
+    paidAmountOre: number;
+    paymentReference?: string;
+  }): Promise<{ id: string; paidAmountOre: number; status: 'pending' | 'partially_paid' | 'paid' }> {
+    return this.firbaseService.httpPost('fees-markPaymentPaid', request);
+  }
 
   public async getUsers(): Promise<UserProfile[]> {
     return this.firbaseService.httpGet<UserProfile[]>('admin-getUsers');

@@ -1,0 +1,81 @@
+<section class="fees-view" aria-labelledby="fees-heading">
+  <div class="section-heading">
+    <h2 id="fees-heading">Gebyrer og månedlige betalinger</h2>
+    <button type="button" (click)="load()" [disabled]="loading()">Opdatér</button>
+  </div>
+  <p>Kun til test: Denne visning bruger ID fra et træningsprogram med øvelser, ikke en forløbsaftale. Brug den ikke til rigtige opkrævninger.</p>
+  @if (loading()) {
+    <p role="status">Henter gebyrer og betalinger…</p>
+  } @else if (error()) {
+    <p role="alert">{{ error() }}</p>
+  } @else {
+    <h3>Registrér gebyr</h3>
+    <div class="payment-form">
+      <label>Kunde-ID<input [formControl]="feeCustomerId" /></label>
+      <label>Booking-ID<input [formControl]="feeBookingId" /></label>
+      <label>Træningsprogram-ID<input [formControl]="feeProgramId" /></label>
+      <label>Gebyrtype
+        <select [formControl]="feeType">
+          <option value="cancellation">Afbud</option>
+          <option value="no_show">Udeblivelse</option>
+        </select>
+      </label>
+      <label>Oprindelig timepris i øre<input type="number" min="0" [formControl]="feeOriginalOre" /></label>
+      <label>Gebyrprocent<input type="number" min="1" max="100" [formControl]="feePercentage" /></label>
+      <label>Begrundelse<input [formControl]="feeReason" /></label>
+      <button type="button" (click)="createFee()" [disabled]="saving()">Registrér gebyr</button>
+    </div>
+
+    <h3>Gebyrer</h3>
+    @if (!fees().length) {
+      <p>Der er ingen gebyrer.</p>
+    } @else {
+      <div class="record-list">
+        @for (fee of fees(); track fee.id) {
+          <article class="record">
+            @if (fee.status === 'pending') {
+              <input type="checkbox" [checked]="selectedPaymentIds().includes(fee.id)"
+                (change)="toggleFee(fee.id)" [attr.aria-label]="'Vælg gebyr ' + fee.id" />
+            }
+            <div>
+              <strong>{{ formatOre(fee.amountOre) }} kr.</strong>
+              <p>{{ fee.type === 'cancellation' ? 'Afbudsgebyr' : 'Udeblivelsesgebyr' }} · {{ formatStatus(fee.status) }}</p>
+              <p>{{ fee.reason }}</p>
+              <small>{{ fee.bookingId }}</small>
+            </div>
+            @if (fee.status === 'pending' || fee.status === 'attached') {
+              <button type="button" (click)="waive(fee)" [disabled]="saving()">Frafald</button>
+            }
+          </article>
+        }
+      </div>
+    }
+
+    <h3>Månedlige betalinger</h3>
+    <div class="payment-form">
+      <label>Kunde-ID<input [formControl]="paymentCustomerId" /></label>
+      <label>Træningsprogram-ID<input [formControl]="paymentProgramId" /></label>
+      <label>Periode<input [formControl]="paymentPeriod" placeholder="2026-12" /></label>
+      <label>Grundbeløb i øre<input type="number" min="0" [formControl]="paymentBaseOre" /></label>
+      <button type="button" (click)="createPayment()" [disabled]="saving()">Opret betaling</button>
+    </div>
+    @if (!pendingPayments().length) {
+      <p>Der er ingen åbne månedlige betalinger.</p>
+    } @else {
+      <div class="record-list">
+        @for (payment of pendingPayments(); track payment.id) {
+          <article class="record">
+            <div>
+              <strong>{{ formatOre(payment.totalAmountOre) }} kr.</strong>
+              <p>{{ payment.period }} · {{ formatStatus(payment.status) }}</p>
+              <small>{{ payment.customerId }} · {{ payment.id }}</small>
+            </div>
+            <button type="button" (click)="attach(payment)" [disabled]="saving()">Knyt valgte gebyrer</button>
+            <label>Betalingsreference<input [formControl]="paymentReference" /></label>
+            <button type="button" (click)="markPaid(payment)" [disabled]="saving()">Markér betalt</button>
+          </article>
+        }
+      </div>
+    }
+  }
+</section>

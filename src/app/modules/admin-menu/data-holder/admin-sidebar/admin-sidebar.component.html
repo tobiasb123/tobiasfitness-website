@@ -28,6 +28,20 @@
   </button>
   <button
     class="view-option"
+    [class.active]="activeView() === 'Pristilbud'"
+    (click)="selectView('Pristilbud')"
+  >
+    Pristilbud
+  </button>
+  <button
+    class="view-option"
+    [class.active]="activeView() === 'Gebyrer'"
+    (click)="selectView('Gebyrer')"
+  >
+    Gebyrer
+  </button>
+  <button
+    class="view-option"
     [class.active]="activeView() === 'Anmeldelser'"
     (click)="selectView('Anmeldelser')"
   >

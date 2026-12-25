@@ -1,4 +1,5 @@
 import { TimePeriod } from './time-period.interface';
+import { ProgramPrice, ProgramSelection } from '../program-price';
 
 export interface BookingBase {
   uid: string;
@@ -9,6 +10,9 @@ export interface BookingBase {
   date: string;
   timePeriod: TimePeriod;
   service: string;
+  serviceId?: string;
+  programSelection?: ProgramSelection;
+  priceEstimate?: ProgramPrice;
   serviceDescription?: string;
   status?: BookingStatus;
   trainingProgramId?: string;

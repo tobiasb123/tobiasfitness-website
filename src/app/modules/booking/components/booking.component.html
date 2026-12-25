@@ -28,6 +28,9 @@
       [active]="currentStep() === 'service'"
       [selectedService]="selectedService()"
       [descriptionControl]="serviceDescriptionControl"
+      [programMonthsControl]="programMonthsControl"
+      [sessionsPerWeekControl]="sessionsPerWeekControl"
+      [programEstimate]="programEstimate()"
       (serviceSelected)="onServiceSelected($event)"
       (nextRequested)="goToSchedule()"
     ></app-booking-service-step>
@@ -43,6 +46,15 @@
     }
 
     @if (!scheduleLoading() && !scheduleError()) {
+      @if (currentStep() === 'schedule' && showProgramSelection()) {
+        @if (programEstimate(); as price) {
+          <section aria-label="Forløbsønsker og prisoverslag">
+            <p>Forløbsønske: {{ price.months }} måned(er), {{ price.sessionsPerWeek }} træning(er) om ugen.</p>
+            <p>Prisoverslag: {{ formatOre(price.totalPriceOre) }} kr. · Forløbsrabat: {{ price.lengthDiscountBasisPoints / 100 }} %.</p>
+            <p>Du booker kun den første tid. Prisoverslaget opretter ikke et forløb eller en aftale.</p>
+          </section>
+        }
+      }
       <app-booking-schedule-step
         [active]="currentStep() === 'schedule'"
         [showButtonGroup]="showButtonGroup()"

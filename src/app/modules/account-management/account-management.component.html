@@ -68,10 +68,58 @@
     </div>
   </section>
 
+  <section class="fees-section" id="fees-section" aria-labelledby="fees-heading">
+    <div class="section-heading">
+      <h1 id="fees-heading">Gebyrer og betalinger</h1>
+      <button type="button" (click)="loadFees()" [disabled]="feesLoading()">Opdatér</button>
+    </div>
+    @if (feesLoading()) {
+      <p role="status">Henter gebyrer og betalinger…</p>
+    } @else if (feesError()) {
+      <p role="alert">{{ feesError() }}</p>
+    } @else {
+      <h2>Gebyrer</h2>
+      @if (!fees().length) {
+        <p>Der er ingen registrerede gebyrer.</p>
+      } @else {
+        @for (fee of fees(); track fee.id) {
+          <article class="fee-record">
+            <strong>{{ formatOre(fee.amountOre) }} kr.</strong>
+            <p>{{ fee.type === 'cancellation' ? 'Afbudsgebyr' : 'Udeblivelsesgebyr' }} · {{ formatFeeStatus(fee.status) }}</p>
+            <p>{{ fee.reason }}</p>
+            <small>Booking: {{ fee.bookingId }}</small>
+          </article>
+        }
+      }
+      <h2>Månedlige betalinger</h2>
+      @if (!payments().length) {
+        <p>Der er ingen månedlige betalinger.</p>
+      } @else {
+        @for (payment of payments(); track payment.id) {
+          <article class="payment-record">
+            <strong>{{ formatOre(payment.totalAmountOre) }} kr.</strong>
+            <p>Periode: {{ payment.period }} · {{ formatPaymentStatus(payment.status) }}</p>
+            <p>Grundbeløb: {{ formatOre(payment.baseAmountOre) }} kr. · Gebyrer: {{ formatOre(payment.feeAmountOre) }} kr.</p>
+          </article>
+        }
+      }
+    }
+  </section>
+
   <section class="bookings-section" id="bookings-section">
     <div class="section-heading">
       <h1>Dine Tider</h1>
       <p>Her kan du få et hurtigt overblik over dine kommende bookinger.</p>
+      <p>Ledige tider kan ændre sig. De kontrolleres igen, når du ombooker.</p>
+      <button type="button" (click)="loadRescheduleSchedule()"
+        [disabled]="rescheduleScheduleLoading() || hasPendingBookingRequests()">
+        Opdatér ledige tider
+      </button>
+      @if (rescheduleScheduleLoading()) {
+        <p role="status">Henter ledige tider…</p>
+      } @else if (rescheduleScheduleError()) {
+        <p role="alert">{{ rescheduleScheduleError() }}</p>
+      }
     </div>
 
     <div class="bookings">
@@ -101,17 +149,14 @@
             <a [routerLink]="['/profile/bookings', booking.id]">Se booking</a>
 
             <div class="reschedule-panel">
-              <div class="reschedule-row">
-                <label class="reschedule-label" [for]="'reschedule-date-' + booking.id"
-                  >Ny dato</label
-                >
-                <input
-                  [id]="'reschedule-date-' + booking.id"
-                  type="date"
-                  [value]="getRescheduleSelection(booking).date"
-                  (change)="updateRescheduleSelection(booking, 'date', $any($event.target).value)"
-                />
-              </div>
+              <app-reschedule-calendar
+                [idPrefix]="'reschedule-date-' + booking.id"
+                [minimumDate]="minimumRescheduleDate()"
+                [selectedDate]="getRescheduleSelection(booking).date"
+                [isDateAvailable]="isRescheduleDateAvailable"
+                [disabled]="!!pendingBookingRequests()[booking.id] || rescheduleScheduleLoading() || !!rescheduleScheduleError()"
+                (dateSelected)="updateRescheduleSelection(booking, 'date', $event)"
+              />
 
               <div class="reschedule-row">
                 <label class="reschedule-label" [for]="'reschedule-time-' + booking.id"
@@ -119,18 +164,24 @@
                 >
                 <select
                   [id]="'reschedule-time-' + booking.id"
+                  [disabled]="!!pendingBookingRequests()[booking.id] || rescheduleScheduleLoading() || !!rescheduleScheduleError() || !getRescheduleSelection(booking).date"
                   [value]="getRescheduleSelection(booking).time"
                   (change)="updateRescheduleSelection(booking, 'time', $any($event.target).value)"
                 >
-                  @for (timeOption of rescheduleTimeOptions(); track timeOption) {
+                  <option value="">Vælg en ledig tid</option>
+                  @for (timeOption of getAvailableRescheduleTimes(getRescheduleSelection(booking).date); track timeOption) {
                     <option [value]="timeOption">{{ timeOption }}</option>
                   }
                 </select>
+                @if (getRescheduleSelection(booking).date && !rescheduleScheduleLoading() &&
+                     !rescheduleScheduleError() && !getAvailableRescheduleTimes(getRescheduleSelection(booking).date).length) {
+                  <p role="status">Der er ingen ledige tider på den valgte dato.</p>
+                }
               </div>
 
-              <button class="reschedule-button" type="button" [disabled]="!!pendingBookingRequests()[booking.id]" (click)="sendRescheduleMail(booking)">
+              <button class="reschedule-button" type="button" [disabled]="!!pendingBookingRequests()[booking.id] || rescheduleScheduleLoading() || !!rescheduleScheduleError() || !getAvailableRescheduleTimes(getRescheduleSelection(booking).date).includes(getRescheduleSelection(booking).time)" (click)="sendRescheduleMail(booking)">
                 @if (pendingBookingRequests()[booking.id] === 'reschedule') { <span class="action-spinner" aria-hidden="true"></span> }
-                {{ pendingBookingRequests()[booking.id] === 'reschedule' ? 'Ombooker…' : 'Ombook booking' }}
+                {{ pendingBookingRequests()[booking.id] === 'reschedule' ? 'Kontrollerer…' : 'Ombook booking' }}
               </button>
 
               <button

@@ -62,7 +62,39 @@ describe('Guardian contract access', () => {
     });
     expect(getGuardianContract).toHaveBeenCalledWith('test-token');
     expect(fixture.nativeElement.textContent).toContain('Aftalens tekst');
+    expect(fixture.nativeElement.textContent).toContain('Værgeunderskrift er ikke tilgængelig endnu');
+    expect(fixture.nativeElement.querySelector('form')).toBeNull();
     fixture.destroy();
+  });
+
+  describe('Draft contract', () => {
+    it('shows the draft without presenting a signature form', async () => {
+      await TestBed.configureTestingModule({
+        imports: [ContractComponent],
+        providers: [
+          provideRouter([]),
+          { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({}) } } },
+          { provide: FirebaseService, useValue: {} },
+          {
+            provide: ContractService,
+            useValue: {
+              getMyContracts: vi.fn().mockResolvedValue([{
+                id: 'draft', status: 'draft', templateVersion: '1.2', acceptedDocumentText: 'Aftaletekst',
+              }]),
+              getMyConsents: vi.fn().mockResolvedValue([]),
+            },
+          },
+          { provide: ToastService, useValue: { open: vi.fn() } },
+        ],
+      }).compileComponents();
+      const fixture = TestBed.createComponent(ContractComponent);
+      fixture.detectChanges();
+      await vi.waitFor(() => expect(fixture.componentInstance.pending()).toBe(false));
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('Underskrift og nye samtykker er ikke tilgængelige endnu');
+      expect(fixture.nativeElement.querySelector('form')).toBeNull();
+      fixture.destroy();
+    });
   });
 
   it('displays an access error without showing customer contract controls', async () => {

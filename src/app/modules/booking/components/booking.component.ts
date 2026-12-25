@@ -1,6 +1,7 @@
 import {
   Component,
   ChangeDetectionStrategy,
+  computed,
   effect,
   ElementRef,
   inject,
@@ -10,12 +11,14 @@ import {
   viewChild,
   WritableSignal,
 } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
 import { UserProfile } from '@models/auth/interfaces';
 import { DEFAULT_BLOCKED_DAYS } from '@models/booking/booking-availability';
 import { BOOKING_TIME_OPTIONS } from '@models/booking/booking-time-options';
-import { BookedSlot, Booking, BookingBase, BookingDateBlock, Service, TimePeriod } from '@models/booking/interfaces';
+import { calculateProgramPrice, isValidProgramSelection } from '@models/booking/program-price';
+import { BookedSlot, Booking, BookingDateBlock, Service, TimePeriod } from '@models/booking/interfaces';
 import {
   isSpecialMeetingService,
   SPECIAL_MEETING_DESCRIPTION_MAX_LENGTH,
@@ -24,8 +27,10 @@ import {
 import { AuthFunctionsService } from '@modules/auth';
 import { Subscription } from 'rxjs';
 import { ToastService } from '../../core/services/toast/toast.service';
+import { formatPriceOre } from '../../core/helpers/format-price';
 import {
   BookingCreationResult,
+  BookingCreationRequest,
   BookingFunctionsService,
 } from '../services/booking-functions/booking-functions.service';
 import { BookingFacade } from '../store/booking.facade';
@@ -50,6 +55,7 @@ type BookingStep = 'service' | 'schedule';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class BookingComponent implements OnInit, OnDestroy {
+  readonly formatOre = formatPriceOre;
   private subs: Subscription[] = [];
   private authFunctions = inject(AuthFunctionsService);
   private toast = inject(ToastService);
@@ -72,6 +78,20 @@ export class BookingComponent implements OnInit, OnDestroy {
   timeControl = new FormControl<string>('', [Validators.required]);
   serviceControl = new FormControl<string>('', [Validators.required]);
   priceControl = new FormControl<string>('');
+  readonly programMonthsControl = new FormControl<number>(1, { nonNullable: true, validators: [
+    Validators.required, Validators.min(1), Validators.max(12),
+  ] });
+  readonly sessionsPerWeekControl = new FormControl<number>(1, { nonNullable: true, validators: [
+    Validators.required, Validators.min(1), Validators.max(4),
+  ] });
+  private readonly programMonths = toSignal(this.programMonthsControl.valueChanges, { initialValue: 1 });
+  private readonly sessionsPerWeek = toSignal(this.sessionsPerWeekControl.valueChanges, { initialValue: 1 });
+  readonly programEstimate = computed(() => isValidProgramSelection(this.programMonths(), this.sessionsPerWeek())
+    ? calculateProgramPrice(this.programMonths(), this.sessionsPerWeek(), 0) : null);
+  readonly showProgramSelection = computed(() => {
+    const service = this.selectedService();
+    return !!service && !isSpecialMeetingService(service.title);
+  });
   serviceDescriptionControl = new FormControl<string | null>('', [
     Validators.maxLength(SPECIAL_MEETING_DESCRIPTION_MAX_LENGTH),
   ]);
@@ -82,6 +102,8 @@ export class BookingComponent implements OnInit, OnDestroy {
     service: this.serviceControl,
     pris: this.priceControl,
     serviceDescription: this.serviceDescriptionControl,
+    programMonths: this.programMonthsControl,
+    sessionsPerWeek: this.sessionsPerWeekControl,
   });
 
   hourOptions = signal<string[]>(BOOKING_TIME_OPTIONS);
@@ -173,6 +195,11 @@ export class BookingComponent implements OnInit, OnDestroy {
       return;
     }
 
+    if (this.showProgramSelection() && !this.programEstimate()) {
+      this.toast.open('Vælg 1–12 måneder og 1–4 træninger pr. uge.', 'error');
+      return;
+    }
+
     if (this.formGroup.invalid) {
       this.formGroup.markAllAsTouched();
       this.toast.open(
@@ -210,7 +237,7 @@ export class BookingComponent implements OnInit, OnDestroy {
       },
     };
 
-    const newBooking: BookingBase = {
+    const newBooking: BookingCreationRequest = {
       uid: this.userProfile.uid,
       firstName: this.userProfile.firstName,
       lastName: this.userProfile.lastName,
@@ -223,6 +250,16 @@ export class BookingComponent implements OnInit, OnDestroy {
         ? this.serviceDescriptionControl.value?.trim()
         : undefined,
     };
+    const service = this.selectedService();
+    const estimate = this.programEstimate();
+    if (service && this.showProgramSelection() && estimate) {
+      newBooking.serviceId = service.id;
+      newBooking.programSelection = {
+        months: estimate.months,
+        sessionsPerWeek: estimate.sessionsPerWeek,
+      };
+      newBooking.expectedPriceOre = estimate.totalPriceOre;
+    }
 
     this.isBooking.set(true);
     let reservationId: string | null = null;
@@ -300,6 +337,10 @@ export class BookingComponent implements OnInit, OnDestroy {
   onServiceSelected(service: Service): void {
     this.selectedService.set(service);
     const isSpecialMeeting = isSpecialMeetingService(service.title);
+    if (isSpecialMeeting) {
+      this.programMonthsControl.setValue(1);
+      this.sessionsPerWeekControl.setValue(1);
+    }
     this.serviceDescriptionControl.setValidators(
       isSpecialMeeting
         ? [
@@ -330,6 +371,11 @@ export class BookingComponent implements OnInit, OnDestroy {
   goToSchedule(): void {
     if (!this.serviceControl.valid) {
       this.toast.open('Vælg en service', 'error');
+      return;
+    }
+
+    if (this.showProgramSelection() && !this.programEstimate()) {
+      this.toast.open('Vælg 1–12 måneder og 1–4 træninger pr. uge.', 'error');
       return;
     }
 

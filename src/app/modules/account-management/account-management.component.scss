@@ -262,6 +262,33 @@ form {
   word-break: break-word;
 }
 
+.fees-section {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 18px 20px;
+  border: 1px solid #dbe3ec;
+  border-radius: 16px;
+  background: #fff;
+
+  .section-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .fee-record,
+  .payment-record {
+    display: grid;
+    gap: 4px;
+    padding: 12px;
+    border: 1px solid #dbe3ec;
+    border-radius: 10px;
+    background: #f8fafc;
+  }
+}
+
 .reschedule-panel {
   display: flex;
   flex-direction: column;
