@@ -141,6 +141,156 @@ Kontrakt-ID: ${contractRef.id}\n`,
   res.json({ id: contractRef.id, ...contract });
 });
 
+const isCalendarDate = (value: unknown): value is string => {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+};
+
+export const createProgramContractDraft = createAdminEndpoint(async (req, res, user) => {
+  const body = req.body as {
+    trainingProgramId?: unknown; startDate?: unknown; endDate?: unknown; replacesContractId?: unknown;
+  };
+  const programId = typeof body?.trainingProgramId === 'string' ? body.trainingProgramId.trim() : '';
+  const replacesId = typeof body?.replacesContractId === 'string' ? body.replacesContractId.trim() : '';
+  if (!programId || programId.includes('/') ||
+      (body.replacesContractId !== undefined && (!replacesId || replacesId.includes('/'))) ||
+      !isCalendarDate(body.startDate) || !isCalendarDate(body.endDate) || body.endDate < body.startDate) {
+    throw new HttpsError('invalid-argument', 'Vælg et forløb og gyldige start- og slutdatoer');
+  }
+  const startDate = body.startDate;
+  const endDate = body.endDate;
+  const programRef = firestore.collection('trainingPrograms').doc(programId);
+  const contractRef = contractsCollection.doc();
+  const result = await firestore.runTransaction(async (transaction) => {
+    const program = (await transaction.get(programRef)).data();
+    if (!program || program.kind !== 'quote-draft-v1' ||
+        program.status !== 'pending' || program.priceStatus !== 'proposed' ||
+        typeof program.customerId !== 'string' || !program.customerId || program.customerId.includes('/') ||
+        typeof program.firstBookingId !== 'string' || !program.firstBookingId ||
+        program.firstBookingId.includes('/')) {
+      throw new HttpsError('failed-precondition', 'Det afventende forløb er ugyldigt');
+    }
+    let existing: FirebaseFirestore.DocumentData | undefined;
+    if (program.contractId) {
+      if (typeof program.contractId !== 'string' || program.contractId.includes('/')) {
+        throw new HttpsError('failed-precondition', 'Forløbets kontrakt er ugyldig');
+      }
+      existing = (await transaction.get(contractsCollection.doc(program.contractId))).data();
+      if (existing?.status === 'draft' && existing.trainingProgramId === programId &&
+          existing.customerId === program.customerId && existing.bookingId === program.firstBookingId &&
+          existing.startDate === startDate && existing.endDate === endDate &&
+          (!replacesId || replacesId === program.contractId || existing.replacesContractId === replacesId)) {
+        return { id: program.contractId };
+      }
+      if (!replacesId || replacesId !== program.contractId || existing?.status !== 'draft' ||
+          existing.trainingProgramId !== programId || existing.customerId !== program.customerId ||
+          existing.bookingId !== program.firstBookingId) {
+        throw new HttpsError('failed-precondition', 'Forløbets kontraktkladde er ændret eller kan ikke erstattes');
+      }
+    } else if (replacesId) {
+      throw new HttpsError('failed-precondition', 'Forløbets kontraktkladde findes ikke længere');
+    }
+    if (existing) {
+      const booking = (await transaction.get(firestore.collection('bookings').doc(program.firstBookingId))).data();
+      if (!booking || booking.uid !== program.customerId || booking.status !== 'confirmed' ||
+          booking.trainingProgramId !== programId) {
+        throw new HttpsError('failed-precondition', 'Den tilknyttede booking er ikke længere gyldig');
+      }
+      const previousSuffix = `Startdato: ${existing.startDate}\nSlutdato: ${existing.endDate}\nKontrakt-ID: ${replacesId}\n`;
+      if (!isCalendarDate(existing.startDate) || !isCalendarDate(existing.endDate) ||
+          typeof existing.acceptedDocumentText !== 'string' ||
+          !existing.acceptedDocumentText.endsWith(previousSuffix) ||
+          existing.sha256 !== sha256(existing.acceptedDocumentText) ||
+          typeof existing.templateId !== 'string' || typeof existing.templateVersion !== 'string') {
+        throw new HttpsError('failed-precondition', 'Den eksisterende kontraktkladde er ugyldig');
+      }
+      const acceptedDocumentText = existing.acceptedDocumentText.slice(0, -previousSuffix.length) +
+        `Startdato: ${startDate}\nSlutdato: ${endDate}\nKontrakt-ID: ${contractRef.id}\n`;
+      const now = new Date().toISOString();
+      transaction.create(contractRef, {
+        customerId: program.customerId,
+        bookingId: program.firstBookingId,
+        trainingProgramId: programId,
+        templateId: existing.templateId,
+        templateVersion: existing.templateVersion,
+        status: 'draft',
+        startDate,
+        endDate,
+        acceptedDocumentText,
+        sha256: sha256(acceptedDocumentText),
+        replacesContractId: replacesId,
+        createdBy: user.uid,
+        createdAt: now,
+        updatedAt: now,
+      });
+      transaction.update(contractsCollection.doc(replacesId), {
+        status: 'superseded', supersededByContractId: contractRef.id, updatedAt: now,
+      });
+      transaction.update(programRef, { contractId: contractRef.id, updatedAt: now });
+      return { id: contractRef.id };
+    }
+    const [bookingSnapshot, profileSnapshot] = await Promise.all([
+      transaction.get(firestore.collection('bookings').doc(program.firstBookingId)),
+      transaction.get(firestore.collection('users').doc(program.customerId)),
+    ]);
+    const booking = bookingSnapshot.data();
+    const profile = profileSnapshot.data();
+    const price = program.priceSnapshot;
+    if (!booking || booking.uid !== program.customerId || booking.status !== 'confirmed' ||
+        booking.trainingProgramId !== programId || !profile ||
+        typeof program.serviceName !== 'string' || !program.serviceName ||
+        !price || typeof price !== 'object' ||
+        !Number.isSafeInteger(price.sessions) || price.sessions <= 0 ||
+        !Number.isSafeInteger(price.months) || price.months < 1 || price.months > 12 ||
+        !Number.isSafeInteger(price.totalPriceOre) || price.totalPriceOre < 0 ||
+        !Array.isArray(price.monthlyPaymentsOre) || price.monthlyPaymentsOre.length !== price.months ||
+        price.monthlyPaymentsOre.some((amount: unknown) =>
+          typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount < 0) ||
+        price.monthlyPaymentsOre.reduce((sum: number, amount: number) => sum + amount, 0) !== price.totalPriceOre) {
+      throw new HttpsError('failed-precondition', 'Forløb, booking eller prisoplysninger er ugyldige');
+    }
+    const text = (value: unknown): string => typeof value === 'string' ? value.trim() : '';
+    const fullName = `${text(profile.firstName)} ${text(profile.lastName)}`.trim();
+    if (!fullName) throw new HttpsError('failed-precondition', 'Kundens navn mangler');
+    const acceptedDocumentText = [
+      templateText,
+      `\n\nKunde- og forløbsoplysninger (kladde):
+Fulde navn: ${fullName}
+Fødselsdato: ${text(profile.dateOfBirth) || 'Ikke oplyst'}
+E-mail: ${text(profile.email) || 'Ikke oplyst'}
+Telefonnummer: ${text(profile.phoneNumber) || 'Ikke oplyst'}
+Valgt træningsforløb: ${program.serviceName}
+Antal træningstimer: ${price.sessions}
+Månedsbeløb i øre: ${price.monthlyPaymentsOre.join(', ')}
+Samlet pris i øre: ${price.totalPriceOre}
+Startdato: ${startDate}
+Slutdato: ${endDate}
+Kontrakt-ID: ${contractRef.id}\n`,
+    ].join('');
+    const now = new Date().toISOString();
+    const contract = {
+      customerId: program.customerId,
+      bookingId: program.firstBookingId,
+      trainingProgramId: programId,
+      templateId: CONTRACT_TEMPLATE.id,
+      templateVersion: CONTRACT_TEMPLATE.version,
+      status: 'draft',
+      startDate,
+      endDate,
+      acceptedDocumentText,
+      sha256: sha256(acceptedDocumentText),
+      createdBy: user.uid,
+      createdAt: now,
+      updatedAt: now,
+    };
+    transaction.create(contractRef, contract);
+    transaction.update(programRef, { contractId: contractRef.id, updatedAt: now });
+    return { id: contractRef.id };
+  });
+  res.json(result);
+});
+
 export const signContract = createAuthEndpoint(async (req, res, user) => {
   assertDraftOnly();
   const body = req.body as {

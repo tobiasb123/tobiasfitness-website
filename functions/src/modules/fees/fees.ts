@@ -1,6 +1,7 @@
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { createAdminEndpoint, createAuthEndpoint } from '../../shared/http';
+import { requireFeeDemoEnvironment } from './fee-demo-environment';
 
 const firestore = getFirestore();
 const feesCollection = firestore.collection('fees');
@@ -37,6 +38,7 @@ export const getPayments = createAdminEndpoint(async (req, res) => {
 });
 
 export const createFee = createAdminEndpoint(async (req, res, user) => {
+  requireFeeDemoEnvironment(process.env);
   const body = req.body as {
     customerId?: unknown;
     bookingId?: unknown;
@@ -120,6 +122,7 @@ export const createFee = createAdminEndpoint(async (req, res, user) => {
 });
 
 export const waiveFee = createAdminEndpoint(async (req, res, user) => {
+  requireFeeDemoEnvironment(process.env);
   const body = req.body as { feeId?: unknown; reason?: unknown };
   const feeId = readString(body.feeId);
   const reason = readString(body.reason);
@@ -157,6 +160,7 @@ export const waiveFee = createAdminEndpoint(async (req, res, user) => {
 });
 
 export const createPayment = createAdminEndpoint(async (req, res, user) => {
+  requireFeeDemoEnvironment(process.env);
   const body = req.body as {
     customerId?: unknown;
     trainingProgramId?: unknown;
@@ -190,6 +194,7 @@ export const createPayment = createAdminEndpoint(async (req, res, user) => {
 });
 
 export const attachFeesToPayment = createAdminEndpoint(async (req, res, user) => {
+  requireFeeDemoEnvironment(process.env);
   const body = req.body as { paymentId?: unknown; feeIds?: unknown };
   const paymentId = readString(body.paymentId);
   if (!paymentId || paymentId.includes('/') || !Array.isArray(body.feeIds)) {
@@ -255,6 +260,7 @@ export const attachFeesToPayment = createAdminEndpoint(async (req, res, user) =>
 });
 
 export const markPaymentPaid = createAdminEndpoint(async (req, res, user) => {
+  requireFeeDemoEnvironment(process.env);
   const body = req.body as { paymentId?: unknown; paidAmountOre?: unknown; paymentReference?: unknown };
   const paymentId = readString(body.paymentId);
   if (!paymentId || paymentId.includes('/')) {

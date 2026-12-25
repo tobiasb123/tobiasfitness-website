@@ -20,17 +20,34 @@
   } @else {
     <section class="contract-card" aria-labelledby="contract-title">
       <h1 id="contract-title">Forløbsaftale</h1>
+      @if (contractsList().length > 1) {
+        <h2>Vælg aftale</h2>
+        <ul>
+          @for (item of contractsList(); track item.id) {
+            <li>
+              <button type="button" [attr.aria-pressed]="selectedContract()?.id === item.id"
+                (click)="selectedContract.set(item)">
+                Version {{ item.templateVersion }} · {{ item.status === 'superseded' ? 'erstattet' : item.status }} · {{ item.id }}
+              </button>
+            </li>
+          }
+        </ul>
+      }
       @if (selectedContract(); as contract) {
-        <p class="contract-meta">Kontraktversion {{ contract.templateVersion }} · Status: {{ contract.status }}</p>
+        <p class="contract-meta">Kontraktversion {{ contract.templateVersion }} · Status: {{ contract.status === 'superseded' ? 'erstattet' : contract.status }}</p>
         @if (contract.status === 'draft') {
           <p class="draft-note" role="note">
             Denne aftale er en kladde og afventer juridisk godkendelse.
           </p>
+        } @else if (contract.status === 'superseded') {
+          <p class="draft-note" role="note">Denne tidligere kladde er erstattet af en nyere version.</p>
         }
         <pre class="contract-text">{{ contract.acceptedDocumentText }}</pre>
 
         @if (contract.status === 'draft') {
           <p role="status">Underskrift og nye samtykker er ikke tilgængelige endnu.</p>
+          <button type="button" [disabled]="pending()" (click)="printDraft()">Udskriv / gem kladde som PDF</button>
+          <p>Vælg "Gem som PDF" i browserens udskriftsdialog. Kladden er ikke underskrevet.</p>
         } @else if (contract.status === 'signed') {
           <button type="button" [disabled]="pending()" (click)="downloadContract()">Download kontrakt</button>
         }

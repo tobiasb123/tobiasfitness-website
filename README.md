@@ -81,7 +81,9 @@ must contact TBFitness instead. The backend checks this again when the change is
 Manual fee and payment management is available to administrators in the demo environment.
 Fees can be registered, waived or attached to a monthly payment. Waivers and fee/payment
 changes record the administrator identity and timestamp. Customer fee and payment overviews
-are read-only. This does not implement online payment.
+are read-only. The demo's mutation endpoints require the local Auth and Firestore emulators
+and the `demo-tbfitness` project; outside that environment existing records are read-only.
+This does not implement online payment or connect fees to accepted customer programs.
 
 The admin menu's **Pristilbud** saves customer-specific draft quotes for 1–12 months and 1–4
 weekly sessions, including an optional individual percentage discount. The base price is
@@ -103,6 +105,18 @@ request returns the existing program. No agreement is accepted, program activate
 reserved or payment created by this step. Manual fee/payment management still uses exercise
 programs and remains a demo until it is migrated to signed customer programs. Later changes
 or cancellation of the linked first booking do not yet update the pending program.
+Customers can view their own pending programs on the account page, with links to the first
+booking and any contract draft. This overview does not show individual draft prices; prices
+remain proposed and are not accepted agreements. It warns if the first booking is cancelled
+or no longer confirmed; this does not automatically change the program.
+The admin pending-program list shows the booking status as last fetched and can be refreshed.
+Draft creation or revision requires a confirmed linked booking; the server checks this again.
+An administrator can create one contract draft from a pending program in **Pristilbud**,
+entering its start and end dates manually. The draft uses the program's proposed price and
+monthly amounts, not client-supplied prices. It is visible to the customer in their contracts;
+it is not signed, accepted or active. Dates can be corrected by creating a replacement draft;
+the previous version remains visible as superseded. Dates are not automatically reconciled
+with the duration or later booking changes, and only unsigned drafts can be replaced.
 After `npm --prefix functions run build`, run `npm run test:pricing` for the pricing unit tests.
 
 Contract v1.2 is a draft. Its 21 sections are transcribed from the source DOCX, including its
@@ -110,7 +124,9 @@ unfilled fields; customer details are currently shown separately. New customer a
 signatures, consent registration and guardian invitations are disabled until the signing, consent
 and PDF flows are complete. Existing consents can still be withdrawn. Existing guardian invitations
 require the invited, verified email address to view
-the draft. No contract functionality should be used for real agreements.
+the draft. Customers can print a current unsigned draft and choose **Save as PDF** in their browser;
+this is not an archived or signed contract PDF. The draft is fetched again before printing, and
+the browser may require pop-ups to be allowed. No contract functionality should be used for real agreements.
 
 To start a local development server, run:
 

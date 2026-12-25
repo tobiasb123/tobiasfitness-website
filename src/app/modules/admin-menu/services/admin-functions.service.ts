@@ -35,6 +35,15 @@ export class AdminFunctionsService {
     return this.firbaseService.httpPost('customerPrograms-createPendingProgram', request);
   }
 
+  public async createProgramContractDraft(request: {
+    trainingProgramId: string;
+    startDate: string;
+    endDate: string;
+    replacesContractId?: string;
+  }): Promise<{ id: string }> {
+    return this.firbaseService.httpPost('contracts-createProgramContractDraft', request);
+  }
+
   public async getFees(): Promise<Array<Record<string, unknown> & { id: string }>> {
     return this.firbaseService.httpGet('fees-getFees');
   }

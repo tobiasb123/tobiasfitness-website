@@ -3,6 +3,7 @@ import { ActivatedRoute, RouterModule } from '@angular/router';
 import { FirebaseService } from '@modules/firebase';
 import { ToastService } from '../core/services/toast/toast.service';
 import { ConsentSummary, ContractService, ContractSummary } from './services/contract.service';
+import { renderDraftContractPrint } from './draft-contract-print';
 
 @Component({
   selector: 'app-contract',
@@ -72,7 +73,8 @@ export class ContractComponent {
       this.consents.set(consents);
       const contractId = this.route.snapshot.paramMap.get('id');
       this.selectedContract.set(
-        contracts.find((contract) => contract.id === contractId) ?? contracts[0] ?? null,
+        contracts.find((contract) => contract.id === contractId) ??
+        contracts.find((contract) => contract.status !== 'superseded') ?? contracts[0] ?? null,
       );
     } catch (error) {
       this.toast.open(error instanceof Error ? error.message : 'Kontrakten kunne ikke hentes.', 'error');
@@ -103,6 +105,39 @@ export class ContractComponent {
       window.location.assign(result.url);
     } catch (error) {
       this.toast.open(error instanceof Error ? error.message : 'PDF-filen kunne ikke åbnes.', 'error');
+    } finally {
+      this.pending.set(false);
+    }
+  }
+
+  async printDraft(): Promise<void> {
+    const selected = this.selectedContract();
+    if (!selected || selected.status !== 'draft' || this.pending()) return;
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) {
+      this.toast.open('Tillad pop op-vinduer for at udskrive kladden.', 'error');
+      return;
+    }
+    printWindow.opener = null;
+    printWindow.document.body.textContent = 'Henter kontraktkladden…';
+    this.pending.set(true);
+    try {
+      const contracts = await this.contracts.getMyContracts();
+      const current = contracts.find((contract) => contract.id === selected.id);
+      if (!current || current.status !== 'draft' || !current.acceptedDocumentText) {
+        this.contractsList.set(contracts);
+        this.selectedContract.set(current ?? null);
+        throw new Error('Kladden er ændret eller findes ikke længere. Vælg den aktuelle aftale.');
+      }
+      if (printWindow.closed) return;
+      this.contractsList.set(contracts);
+      this.selectedContract.set(current);
+      renderDraftContractPrint(printWindow.document, current);
+      printWindow.focus();
+      printWindow.print();
+    } catch (error) {
+      if (!printWindow.closed) printWindow.close();
+      this.toast.open(error instanceof Error ? error.message : 'Kladden kunne ikke udskrives.', 'error');
     } finally {
       this.pending.set(false);
     }

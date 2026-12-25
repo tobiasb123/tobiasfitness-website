@@ -184,4 +184,130 @@ describe('AdminPricingComponent', () => {
     expect(fixture.componentInstance.matchingBookings()).toEqual([]);
     fixture.destroy();
   });
+
+  it('creates a contract draft for a pending program using the selected dates', async () => {
+    const program = {
+      id: 'program', customerId: profile.uid, serviceId: 'service', serviceName: 'Træning',
+      firstBookingId: 'booking', quoteId: quote.id, status: 'pending', priceStatus: 'proposed',
+      linkedBookingStatus: 'confirmed', priceSnapshot: { ...quote, lengthDiscountOre: 120000 },
+    };
+    const createProgramContractDraft = vi.fn().mockResolvedValue({ id: 'contract' });
+    await TestBed.configureTestingModule({
+      imports: [AdminPricingComponent],
+      providers: [{
+        provide: AdminFunctionsService,
+        useValue: {
+          getPriceQuotes: vi.fn().mockResolvedValue([quote]),
+          getPendingPrograms: vi.fn().mockResolvedValue([program]),
+          createProgramContractDraft,
+        },
+      }, { provide: BookingFacade, useValue: { updateBooking: vi.fn() } }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AdminPricingComponent);
+    fixture.componentRef.setInput('profiles', [profile]);
+    fixture.componentRef.setInput('bookings', []);
+    fixture.detectChanges();
+    await vi.waitFor(() => expect(fixture.componentInstance.loaded()).toBe(true));
+    fixture.componentInstance.contractProgramId.setValue('program');
+    fixture.componentInstance.contractStart.setValue('2030-01-01');
+    fixture.componentInstance.contractEnd.setValue('2030-03-31');
+    fixture.detectChanges();
+    const forms = fixture.nativeElement.querySelectorAll('form') as NodeListOf<HTMLFormElement>;
+    expect(forms[2].dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))).toBe(false);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(createProgramContractDraft).toHaveBeenCalledWith({
+      trainingProgramId: 'program', startDate: '2030-01-01', endDate: '2030-03-31',
+    });
+    expect(fixture.nativeElement.textContent).toContain('Kontraktkladde-ID: contract');
+    expect(fixture.nativeElement.textContent).toContain('Den er ikke underskrevet');
+    expect(fixture.componentInstance.programs()[0].contractDraft).toEqual({
+      startDate: '2030-01-01', endDate: '2030-03-31',
+    });
+    fixture.destroy();
+  });
+
+  it('prefills current dates and sends the expected draft when correcting them', async () => {
+    const program = {
+      id: 'program', customerId: profile.uid, serviceId: 'service', serviceName: 'Træning',
+      firstBookingId: 'booking', quoteId: quote.id, status: 'pending', priceStatus: 'proposed',
+      linkedBookingStatus: 'confirmed', priceSnapshot: { ...quote, lengthDiscountOre: 120000 }, contractId: 'old',
+      contractDraft: { startDate: '2030-01-01', endDate: '2030-03-31' },
+    };
+    const createProgramContractDraft = vi.fn().mockResolvedValue({ id: 'new' });
+    await TestBed.configureTestingModule({
+      imports: [AdminPricingComponent],
+      providers: [{
+        provide: AdminFunctionsService,
+        useValue: {
+          getPriceQuotes: vi.fn().mockResolvedValue([]),
+          getPendingPrograms: vi.fn().mockResolvedValue([program]),
+          createProgramContractDraft,
+        },
+      }, { provide: BookingFacade, useValue: { updateBooking: vi.fn() } }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AdminPricingComponent);
+    fixture.componentRef.setInput('profiles', [profile]);
+    fixture.componentRef.setInput('bookings', []);
+    fixture.detectChanges();
+    await vi.waitFor(() => expect(fixture.componentInstance.loaded()).toBe(true));
+    fixture.detectChanges();
+    const select: HTMLSelectElement = fixture.nativeElement.querySelector('#contract-program');
+    select.value = 'program';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    fixture.detectChanges();
+    expect(fixture.componentInstance.contractStart.value).toBe('2030-01-01');
+    expect(fixture.componentInstance.contractEnd.value).toBe('2030-03-31');
+    fixture.componentInstance.contractEnd.setValue('2030-04-01');
+    const forms = fixture.nativeElement.querySelectorAll('form') as NodeListOf<HTMLFormElement>;
+    forms[2].dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(createProgramContractDraft).toHaveBeenCalledWith({
+      trainingProgramId: 'program', startDate: '2030-01-01', endDate: '2030-04-01', replacesContractId: 'old',
+    });
+    expect(fixture.nativeElement.textContent).toContain('Kontraktkladde-ID: new');
+    fixture.destroy();
+  });
+
+  it('warns about an unconfirmed first booking and refreshes its status', async () => {
+    const program = {
+      id: 'program', customerId: profile.uid, serviceId: 'service', serviceName: 'Træning',
+      firstBookingId: 'booking', quoteId: quote.id, status: 'pending', priceStatus: 'proposed',
+      priceSnapshot: { ...quote, lengthDiscountOre: 120000 }, linkedBookingStatus: 'cancelled',
+    };
+    const getPendingPrograms = vi.fn().mockResolvedValueOnce([program])
+      .mockResolvedValue([{ ...program, linkedBookingStatus: 'confirmed' }]);
+    const createProgramContractDraft = vi.fn();
+    await TestBed.configureTestingModule({
+      imports: [AdminPricingComponent],
+      providers: [{
+        provide: AdminFunctionsService,
+        useValue: { getPriceQuotes: vi.fn().mockResolvedValue([]), getPendingPrograms, createProgramContractDraft },
+      }, { provide: BookingFacade, useValue: { updateBooking: vi.fn() } }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AdminPricingComponent);
+    fixture.componentRef.setInput('profiles', [profile]);
+    fixture.componentRef.setInput('bookings', []);
+    fixture.detectChanges();
+    await vi.waitFor(() => expect(fixture.componentInstance.loaded()).toBe(true));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Første booking: Aflyst');
+    const select: HTMLSelectElement = fixture.nativeElement.querySelector('#contract-program');
+    expect(select.options[1].disabled).toBe(true);
+    fixture.componentInstance.contractProgramId.setValue('program');
+    fixture.componentInstance.contractStart.setValue('2030-01-01');
+    fixture.componentInstance.contractEnd.setValue('2030-03-31');
+    await fixture.componentInstance.createContractDraft();
+    expect(createProgramContractDraft).not.toHaveBeenCalled();
+    const refresh = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+      .find((button) => button.textContent?.includes('Opdatér forløb'));
+    refresh?.click();
+    await vi.waitFor(() => expect(getPendingPrograms).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Første booking: Bekræftet');
+    expect(select.options[1].disabled).toBe(false);
+    fixture.destroy();
+  });
 });

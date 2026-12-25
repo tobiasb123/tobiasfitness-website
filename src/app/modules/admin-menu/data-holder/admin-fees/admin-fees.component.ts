@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
 import { ReactiveFormsModule, FormControl, Validators } from '@angular/forms';
+import { environment } from '@environments';
 import { ToastService } from '../../../core/services/toast/toast.service';
 import { AdminFunctionsService } from '../../services/admin-functions.service';
 
@@ -42,6 +43,7 @@ interface PaymentRecord {
 export class AdminFeesComponent implements OnInit {
   private readonly adminFunctions = inject(AdminFunctionsService);
   private readonly toast = inject(ToastService);
+  readonly demoMode = environment.type === 'developmentFunc';
   readonly fees = signal<FeeRecord[]>([]);
   readonly payments = signal<PaymentRecord[]>([]);
   readonly loading = signal(false);

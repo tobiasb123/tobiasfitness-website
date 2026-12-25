@@ -19,6 +19,9 @@ export interface PendingCustomerProgram {
   serviceName: string;
   firstBookingId: string;
   quoteId: string;
+  contractId?: string;
+  contractDraft?: { startDate: string; endDate: string };
+  linkedBookingStatus?: 'confirmed' | 'cancelled' | 'other' | 'unavailable';
   priceSnapshot: CustomerProgramPriceSnapshot;
   status: 'pending';
   kind: 'quote-draft-v1';
@@ -26,4 +29,20 @@ export interface PendingCustomerProgram {
   createdBy: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface CustomerPendingProgramSummary {
+  id: string;
+  serviceName: string;
+  months: number;
+  sessionsPerWeek: number;
+  sessions: number;
+  firstBookingId: string;
+  firstBookingStatus: 'confirmed' | 'cancelled' | 'other';
+  contractId?: string;
+}
+
+export interface CustomerPendingProgramsResponse {
+  customerId: string;
+  programs: CustomerPendingProgramSummary[];
 }

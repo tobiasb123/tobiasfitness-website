@@ -49,6 +49,8 @@
     <button type="submit" [disabled]="saving() || loading() || !loaded()">Opret afventende forløb</button>
   </form>
   <h3>Afventende kundeforløb</h3>
+  <p>Bookingstatus viser seneste hentning. Opdatér for at kontrollere ændringer.</p>
+  <button type="button" (click)="load()" [disabled]="loading() || saving()">Opdatér forløb</button>
   @if (!loading() && !programs().length && !error()) {
     <p>Der er ingen afventende forløb.</p>
   }
@@ -58,9 +60,36 @@
       <p>{{ program.priceSnapshot.months }} måned(er) · {{ program.priceSnapshot.sessionsPerWeek }} træning(er) pr. uge</p>
       <p>Foreslået samlet pris: {{ formatOre(program.priceSnapshot.totalPriceOre) }} kr.</p>
       <p>Afventer aftale og aktivering. Ingen betaling er oprettet.</p>
+      @switch (program.linkedBookingStatus) {
+        @case ('confirmed') { <p>Første booking: Bekræftet</p> }
+        @case ('cancelled') { <p>Første booking: Aflyst. Kontakt kunden om forløbet; det ændres ikke automatisk.</p> }
+        @case ('other') { <p>Første booking er ikke bekræftet. Kontrollér bookingen, før aftalen fortsætter.</p> }
+        @default { <p>Første booking kunne ikke bekræftes. Kontrollér tilknytningen, før aftalen fortsætter.</p> }
+      }
       <small>Forløbs-ID: {{ program.id }}</small>
+      @if (program.contractId) { <small>Kontraktkladde-ID: {{ program.contractId }}</small> }
+      @if (program.contractDraft; as draft) { <p>Kladdens datoer: {{ draft.startDate }} – {{ draft.endDate }}</p> }
+      @else if (program.contractId) { <p>Kontrakten kan ikke redigeres her.</p> }
     </article>
   }
+  <h3>Opret eller ret kontraktkladde</h3>
+  <p>Kontrollér, at datoerne passer til varigheden. Ved rettelse oprettes en ny kladde, og den tidligere markeres som erstattet. Ingen af dem er underskrevet.</p>
+  <form [formGroup]="contractForm" (ngSubmit)="createContractDraft()" class="pricing-form">
+    <label for="contract-program">Afventende forløb</label>
+    <select id="contract-program" [formControl]="contractProgramId" (change)="onContractProgramChange()" required>
+      <option value="">Vælg forløb</option>
+      @for (program of programs(); track program.id) {
+        <option [value]="program.id" [disabled]="program.linkedBookingStatus !== 'confirmed' || (!!program.contractId && !program.contractDraft)">{{ customerName(program.customerId) }} · {{ program.serviceName }} · {{ program.priceSnapshot.months }} måned(er){{ program.contractId ? ' · har kladde' : '' }}{{ program.linkedBookingStatus !== 'confirmed' ? ' · booking kræver kontrol' : '' }}</option>
+      }
+    </select>
+    <label for="contract-start">Startdato</label>
+    <input id="contract-start" type="date" [formControl]="contractStart" required />
+    <label for="contract-end">Slutdato</label>
+    <input id="contract-end" type="date" [formControl]="contractEnd" required />
+    <button type="submit" [disabled]="saving() || loading() || !loaded() || (selectedContractProgram() && selectedContractProgram()?.linkedBookingStatus !== 'confirmed')">
+      {{ selectedContractProgram()?.contractId ? 'Gem rettet kontraktkladde' : 'Opret kontraktkladde' }}
+    </button>
+  </form>
   <h3>Gemte priskladder</h3>
   @if (loading()) {
     <p role="status">Henter priskladder…</p>

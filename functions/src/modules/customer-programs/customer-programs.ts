@@ -1,9 +1,11 @@
 import { getFirestore } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';
-import { CustomerProgramPriceSnapshot } from '../../../../models/booking/customer-program';
+import {
+  CustomerPendingProgramSummary, CustomerProgramPriceSnapshot, PendingCustomerProgram,
+} from '../../../../models/booking/customer-program';
 import { isSpecialMeetingService } from '../../../../models/booking/booking-service';
 import { isValidProgramSelection } from '../../../../models/booking/program-price';
-import { createAdminEndpoint } from '../../shared/http';
+import { createAdminEndpoint, createAuthEndpoint } from '../../shared/http';
 
 const firestore = getFirestore();
 const programs = firestore.collection('trainingPrograms');
@@ -13,6 +15,15 @@ const services = firestore.collection('services');
 
 const readId = (value: unknown): string =>
   typeof value === 'string' && value.trim() && !value.includes('/') ? value.trim() : '';
+
+function linkedBookingStatus(
+  booking: FirebaseFirestore.DocumentData | undefined,
+  programId: string,
+  customerId: string,
+): NonNullable<PendingCustomerProgram['linkedBookingStatus']> {
+  if (!booking || booking.uid !== customerId || booking.trainingProgramId !== programId) return 'unavailable';
+  return booking.status === 'confirmed' || booking.status === 'cancelled' ? booking.status : 'other';
+}
 
 function priceSnapshot(quote: Record<string, unknown>): CustomerProgramPriceSnapshot {
   const { months, sessions, basePriceOre, discountBasisPoints, discountOre,
@@ -81,7 +92,9 @@ export const createPendingProgram = createAdminEndpoint(async (req, res, user) =
             program.status === 'pending' && program.priceStatus === 'proposed' &&
             program.customerId === customerId && program.firstBookingId === bookingId &&
             booking?.trainingProgramId === existingId) {
-          return { ...program, id: existingId };
+          return {
+            ...program, id: existingId, linkedBookingStatus: linkedBookingStatus(booking, existingId, customerId),
+          };
         }
       }
       throw new HttpsError('failed-precondition', 'Priskladden er allerede knyttet til et forløb');
@@ -121,14 +134,82 @@ export const createPendingProgram = createAdminEndpoint(async (req, res, user) =
     transaction.create(ref, program);
     transaction.update(quoteRef, { trainingProgramId: ref.id });
     transaction.update(bookingRef, { trainingProgramId: ref.id });
-    return { ...program, id: ref.id };
+    return { ...program, id: ref.id, linkedBookingStatus: 'confirmed' as const };
   });
   res.json(result);
 });
 
 export const getPendingPrograms = createAdminEndpoint(async (_req, res) => {
   const snapshot = await programs.where('status', '==', 'pending').get();
-  res.json(snapshot.docs
+  const result = await Promise.all(snapshot.docs
     .filter((doc) => doc.data().kind === 'quote-draft-v1')
-    .map((doc) => ({ id: doc.id, ...doc.data() })));
+    .map(async (doc) => {
+      const program = doc.data();
+      const bookingId = readId(program.firstBookingId);
+      const booking = bookingId ? (await bookings.doc(bookingId).get()).data() : undefined;
+      const result = {
+        ...program, id: doc.id, linkedBookingStatus: linkedBookingStatus(booking, doc.id, program.customerId),
+      };
+      const contractId = readId(program.contractId);
+      if (!contractId) return result;
+      const contract = (await firestore.collection('contracts').doc(contractId).get()).data();
+      if (contract?.status !== 'draft' || contract.trainingProgramId !== doc.id ||
+          contract.customerId !== program.customerId || contract.bookingId !== program.firstBookingId ||
+          typeof contract.startDate !== 'string' || typeof contract.endDate !== 'string') {
+        return result;
+      }
+      return {
+        ...result,
+        contractDraft: { startDate: contract.startDate, endDate: contract.endDate },
+      };
+    }));
+  res.json(result);
+});
+
+export const getMyPendingPrograms = createAuthEndpoint(async (_req, res, user) => {
+  const snapshot = await programs.where('customerId', '==', user.uid).get();
+  const result: CustomerPendingProgramSummary[] = await Promise.all(snapshot.docs
+    .filter((doc) => {
+      const program = doc.data();
+      return program.kind === 'quote-draft-v1' && program.status === 'pending' &&
+        program.priceStatus === 'proposed';
+    })
+    .map(async (doc) => {
+      const program = doc.data();
+      const price = program.priceSnapshot;
+      const firstBookingId = readId(program.firstBookingId);
+      const contractId = program.contractId === undefined ? undefined : readId(program.contractId);
+      if (typeof program.serviceName !== 'string' || !program.serviceName.trim() || !firstBookingId ||
+          !price || typeof price !== 'object' ||
+          typeof price.months !== 'number' || typeof price.sessionsPerWeek !== 'number' ||
+          !isValidProgramSelection(price.months, price.sessionsPerWeek) ||
+          price.sessions !== price.months * 4 * price.sessionsPerWeek ||
+          (program.contractId !== undefined && !contractId)) {
+        throw new HttpsError('failed-precondition', 'Et af dine afventende forløb har ugyldige oplysninger');
+      }
+      const booking = (await bookings.doc(firstBookingId).get()).data();
+      if (!booking || booking.uid !== user.uid || booking.trainingProgramId !== doc.id) {
+        throw new HttpsError('failed-precondition', 'Et af dine forløbs bookinger er ugyldig');
+      }
+      const firstBookingStatus = booking.status === 'confirmed' || booking.status === 'cancelled'
+        ? booking.status : 'other';
+      if (contractId) {
+        const contract = (await firestore.collection('contracts').doc(contractId).get()).data();
+        if (!contract || contract.status !== 'draft' || contract.customerId !== user.uid ||
+            contract.trainingProgramId !== doc.id || contract.bookingId !== firstBookingId) {
+          throw new HttpsError('failed-precondition', 'Et af dine forløbs kontraktkladder er ugyldig');
+        }
+      }
+      return {
+        id: doc.id,
+        serviceName: program.serviceName,
+        months: price.months,
+        sessionsPerWeek: price.sessionsPerWeek,
+        sessions: price.sessions,
+        firstBookingId,
+        firstBookingStatus,
+        ...(contractId ? { contractId } : {}),
+      };
+    }));
+  res.json({ customerId: user.uid, programs: result });
 });

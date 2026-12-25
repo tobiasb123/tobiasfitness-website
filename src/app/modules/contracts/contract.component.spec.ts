@@ -92,7 +92,180 @@ describe('Guardian contract access', () => {
       await vi.waitFor(() => expect(fixture.componentInstance.pending()).toBe(false));
       fixture.detectChanges();
       expect(fixture.nativeElement.textContent).toContain('Underskrift og nye samtykker er ikke tilgængelige endnu');
+      expect(fixture.nativeElement.textContent).toContain('Udskriv / gem kladde som PDF');
       expect(fixture.nativeElement.querySelector('form')).toBeNull();
+      fixture.destroy();
+    });
+
+    it('rechecks the draft and prints the current text', async () => {
+      const old = { id: 'draft', status: 'draft', templateVersion: '1.2', acceptedDocumentText: 'Tidligere tekst' };
+      const current = { ...old, acceptedDocumentText: 'Aktuel tekst ☒ ☐ æøå' };
+      const getMyContracts = vi.fn().mockResolvedValueOnce([old]).mockResolvedValueOnce([current]);
+      await TestBed.configureTestingModule({
+        imports: [ContractComponent],
+        providers: [
+          provideRouter([]),
+          { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({}) } } },
+          { provide: FirebaseService, useValue: {} },
+          { provide: ContractService, useValue: { getMyContracts, getMyConsents: vi.fn().mockResolvedValue([]) } },
+          { provide: ToastService, useValue: { open: vi.fn() } },
+        ],
+      }).compileComponents();
+      const fixture = TestBed.createComponent(ContractComponent);
+      const frame = document.createElement('iframe');
+      document.body.append(frame);
+      const printWindow = frame.contentWindow!;
+      const open = vi.spyOn(window, 'open').mockReturnValue(printWindow);
+      const print = vi.spyOn(printWindow, 'print').mockImplementation(() => {});
+      vi.spyOn(printWindow, 'focus').mockImplementation(() => {});
+      try {
+        fixture.detectChanges();
+        await vi.waitFor(() => expect(fixture.componentInstance.pending()).toBe(false));
+        fixture.detectChanges();
+        const button = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+          .find((item) => item.textContent?.includes('gem kladde som PDF'));
+        button?.click();
+        await vi.waitFor(() => expect(print).toHaveBeenCalledOnce());
+        expect(getMyContracts).toHaveBeenCalledTimes(2);
+        expect(printWindow.document.querySelector('pre')?.textContent).toBe(current.acceptedDocumentText);
+        expect(printWindow.document.body.textContent).toContain('KLADDE - IKKE UNDERSKREVET');
+        printWindow.document.querySelector('button')?.click();
+        expect(print).toHaveBeenCalledTimes(2);
+      } finally {
+        open.mockRestore();
+        fixture.destroy();
+        frame.remove();
+      }
+    });
+
+    it('does not print a draft that has since been superseded', async () => {
+      const old = { id: 'draft', status: 'draft', templateVersion: '1.2', acceptedDocumentText: 'Tidligere tekst' };
+      const getMyContracts = vi.fn().mockResolvedValueOnce([old])
+        .mockResolvedValueOnce([{ ...old, status: 'superseded' }]);
+      const toast = { open: vi.fn() };
+      await TestBed.configureTestingModule({
+        imports: [ContractComponent],
+        providers: [
+          provideRouter([]),
+          { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({}) } } },
+          { provide: FirebaseService, useValue: {} },
+          { provide: ContractService, useValue: { getMyContracts, getMyConsents: vi.fn().mockResolvedValue([]) } },
+          { provide: ToastService, useValue: toast },
+        ],
+      }).compileComponents();
+      const fixture = TestBed.createComponent(ContractComponent);
+      const frame = document.createElement('iframe');
+      document.body.append(frame);
+      const printWindow = frame.contentWindow!;
+      const open = vi.spyOn(window, 'open').mockReturnValue(printWindow);
+      const print = vi.spyOn(printWindow, 'print').mockImplementation(() => {});
+      const close = vi.spyOn(printWindow, 'close').mockImplementation(() => {});
+      try {
+        fixture.detectChanges();
+        await vi.waitFor(() => expect(fixture.componentInstance.pending()).toBe(false));
+        await fixture.componentInstance.printDraft();
+        expect(print).not.toHaveBeenCalled();
+        expect(close).toHaveBeenCalledOnce();
+        expect(toast.open).toHaveBeenCalledWith(expect.stringContaining('Kladden er ændret'), 'error');
+        expect(fixture.componentInstance.selectedContract()?.status).toBe('superseded');
+      } finally {
+        open.mockRestore();
+        fixture.destroy();
+        frame.remove();
+      }
+    });
+
+    it('reports blocked pop-ups without fetching or printing a draft', async () => {
+      const getMyContracts = vi.fn().mockResolvedValue([{
+        id: 'draft', status: 'draft', templateVersion: '1.2', acceptedDocumentText: 'Aftaletekst',
+      }]);
+      const toast = { open: vi.fn() };
+      await TestBed.configureTestingModule({
+        imports: [ContractComponent],
+        providers: [
+          provideRouter([]),
+          { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({}) } } },
+          { provide: FirebaseService, useValue: {} },
+          { provide: ContractService, useValue: { getMyContracts, getMyConsents: vi.fn().mockResolvedValue([]) } },
+          { provide: ToastService, useValue: toast },
+        ],
+      }).compileComponents();
+      const fixture = TestBed.createComponent(ContractComponent);
+      const open = vi.spyOn(window, 'open').mockReturnValue(null);
+      try {
+        fixture.detectChanges();
+        await vi.waitFor(() => expect(fixture.componentInstance.pending()).toBe(false));
+        await fixture.componentInstance.printDraft();
+        expect(getMyContracts).toHaveBeenCalledOnce();
+        expect(toast.open).toHaveBeenCalledWith(expect.stringContaining('Tillad pop op-vinduer'), 'error');
+      } finally {
+        open.mockRestore();
+        fixture.destroy();
+      }
+    });
+
+    it('lets the customer select a different draft', async () => {
+      await TestBed.configureTestingModule({
+        imports: [ContractComponent],
+        providers: [
+          provideRouter([]),
+          { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({}) } } },
+          { provide: FirebaseService, useValue: {} },
+          {
+            provide: ContractService,
+            useValue: {
+              getMyContracts: vi.fn().mockResolvedValue([
+                { id: 'first', status: 'draft', templateVersion: '1.2', acceptedDocumentText: 'Første aftale' },
+                { id: 'second', status: 'draft', templateVersion: '1.2', acceptedDocumentText: 'Anden aftale' },
+              ]),
+              getMyConsents: vi.fn().mockResolvedValue([]),
+            },
+          },
+          { provide: ToastService, useValue: { open: vi.fn() } },
+        ],
+      }).compileComponents();
+      const fixture = TestBed.createComponent(ContractComponent);
+      fixture.detectChanges();
+      await vi.waitFor(() => expect(fixture.componentInstance.pending()).toBe(false));
+      fixture.detectChanges();
+      const buttons = fixture.nativeElement.querySelectorAll('li button') as NodeListOf<HTMLButtonElement>;
+      expect(buttons[0].getAttribute('aria-pressed')).toBe('true');
+      buttons[1].click();
+      fixture.detectChanges();
+      expect(buttons[1].getAttribute('aria-pressed')).toBe('true');
+      expect(fixture.nativeElement.textContent).toContain('Anden aftale');
+      fixture.destroy();
+    });
+
+    it('prefers the current draft and clearly marks a superseded version', async () => {
+      await TestBed.configureTestingModule({
+        imports: [ContractComponent],
+        providers: [
+          provideRouter([]),
+          { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({}) } } },
+          { provide: FirebaseService, useValue: {} },
+          {
+            provide: ContractService,
+            useValue: {
+              getMyContracts: vi.fn().mockResolvedValue([
+                { id: 'old', status: 'superseded', templateVersion: '1.2', acceptedDocumentText: 'Gammel' },
+                { id: 'new', status: 'draft', templateVersion: '1.2', acceptedDocumentText: 'Ny' },
+              ]),
+              getMyConsents: vi.fn().mockResolvedValue([]),
+            },
+          },
+          { provide: ToastService, useValue: { open: vi.fn() } },
+        ],
+      }).compileComponents();
+      const fixture = TestBed.createComponent(ContractComponent);
+      fixture.detectChanges();
+      await vi.waitFor(() => expect(fixture.componentInstance.pending()).toBe(false));
+      fixture.detectChanges();
+      expect(fixture.componentInstance.selectedContract()?.id).toBe('new');
+      const buttons = fixture.nativeElement.querySelectorAll('li button') as NodeListOf<HTMLButtonElement>;
+      buttons[0].click();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('Denne tidligere kladde er erstattet');
       fixture.destroy();
     });
   });

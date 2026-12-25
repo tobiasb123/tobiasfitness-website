@@ -68,6 +68,17 @@
     </div>
   </section>
 
+  @if (currentCustomerUid(); as customerId) {
+    <div class="account-section">
+      <app-customer-programs [customerId]="customerId" />
+    </div>
+  }
+
+  <section class="account-section" aria-labelledby="contracts-heading">
+    <h1 id="contracts-heading">Mine aftaler</h1>
+    <a routerLink="/profile/contracts">Se dine aftaler og samtykker</a>
+  </section>
+
   <section class="fees-section" id="fees-section" aria-labelledby="fees-heading">
     <div class="section-heading">
       <h1 id="fees-heading">Gebyrer og betalinger</h1>

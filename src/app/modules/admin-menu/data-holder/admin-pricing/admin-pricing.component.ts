@@ -55,8 +55,17 @@ export class AdminPricingComponent implements OnInit {
   readonly quoteId = new FormControl('', { nonNullable: true, validators: [Validators.required] });
   readonly bookingId = new FormControl('', { nonNullable: true, validators: [Validators.required] });
   readonly programForm = new FormGroup({ quoteId: this.quoteId, bookingId: this.bookingId });
+  readonly contractProgramId = new FormControl('', { nonNullable: true, validators: [Validators.required] });
+  readonly contractStart = new FormControl('', { nonNullable: true, validators: [Validators.required] });
+  readonly contractEnd = new FormControl('', { nonNullable: true, validators: [Validators.required] });
+  readonly contractForm = new FormGroup({
+    programId: this.contractProgramId, startDate: this.contractStart, endDate: this.contractEnd,
+  });
   private readonly selectedQuoteId = toSignal(this.quoteId.valueChanges, { initialValue: '' });
+  private readonly selectedContractProgramId = toSignal(this.contractProgramId.valueChanges, { initialValue: '' });
   readonly availableQuotes = computed(() => this.quotes().filter((quote) => !quote.trainingProgramId));
+  readonly selectedContractProgram = computed(() =>
+    this.programs().find((program) => program.id === this.selectedContractProgramId()));
   readonly matchingBookings = computed(() => {
     const quote = this.availableQuotes().find((item) => item.id === this.selectedQuoteId());
     if (!quote) return [];
@@ -80,7 +89,7 @@ export class AdminPricingComponent implements OnInit {
   }
 
   async load(): Promise<void> {
-    if (this.loading()) return;
+    if (this.loading() || this.saving()) return;
     this.loading.set(true);
     this.error.set('');
     try {
@@ -121,6 +130,41 @@ export class AdminPricingComponent implements OnInit {
       this.success.set('Forløbet er oprettet som afventende. Prisen er ikke accepteret, og ingen betaling er oprettet.');
     } catch (error) {
       this.error.set(error instanceof Error ? error.message : 'Forløbet kunne ikke oprettes');
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  onContractProgramChange(): void {
+    const program = this.programs().find((item) => item.id === this.contractProgramId.value);
+    this.contractStart.setValue(program?.contractDraft?.startDate ?? '');
+    this.contractEnd.setValue(program?.contractDraft?.endDate ?? '');
+  }
+
+  async createContractDraft(): Promise<void> {
+    if (this.saving() || !this.loaded() || this.loading()) return;
+    const program = this.programs().find((item) => item.id === this.contractProgramId.value);
+    if (!program || program.linkedBookingStatus !== 'confirmed' || (program.contractId && !program.contractDraft) ||
+        !this.contractStart.value || !this.contractEnd.value ||
+        this.contractEnd.value < this.contractStart.value) {
+      this.error.set('Vælg et forløb med en bekræftet første booking, en redigerbar kladde og gyldige datoer.');
+      return;
+    }
+    this.saving.set(true);
+    this.error.set('');
+    this.success.set('');
+    try {
+      const contract = await this.admin.createProgramContractDraft({
+        trainingProgramId: program.id, startDate: this.contractStart.value, endDate: this.contractEnd.value,
+        ...(program.contractId ? { replacesContractId: program.contractId } : {}),
+      });
+      const contractDraft = { startDate: this.contractStart.value, endDate: this.contractEnd.value };
+      this.programs.update((programs) => programs.map((item) =>
+        item.id === program.id ? { ...item, contractId: contract.id, contractDraft } : item));
+      this.contractForm.reset({ programId: '', startDate: '', endDate: '' });
+      this.success.set('Kontraktkladden er gemt. Den er ikke underskrevet, og forløbet er ikke aktiveret.');
+    } catch (error) {
+      this.error.set(error instanceof Error ? error.message : 'Kontraktkladden kunne ikke oprettes');
     } finally {
       this.saving.set(false);
     }

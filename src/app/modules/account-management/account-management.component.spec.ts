@@ -1,4 +1,4 @@
-import { signal } from '@angular/core';
+import { Component, input, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { UserProfile } from '@models/auth/interfaces';
 import { Booking } from '@models/booking/interfaces';
@@ -10,8 +10,20 @@ import { BookingFacade, BookingFunctionsService } from '../booking';
 import moment from '../core/helpers/date-time';
 import { ToastService } from '../core/services/toast/toast.service';
 import { AccountManagementComponent } from './account-management.component';
+import { CustomerProgramsComponent } from './customer-programs/customer-programs.component';
+
+@Component({ selector: 'app-customer-programs', template: '' })
+class CustomerProgramsStubComponent {
+  readonly customerId = input.required<string>();
+}
 
 describe('AccountManagementComponent bookings', () => {
+  beforeEach(() => {
+    TestBed.overrideComponent(AccountManagementComponent, {
+      remove: { imports: [CustomerProgramsComponent] },
+      add: { imports: [CustomerProgramsStubComponent] },
+    });
+  });
   const profile: UserProfile = {
     uid: 'user-1',
     email: 'user@example.com',

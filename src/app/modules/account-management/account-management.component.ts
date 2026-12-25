@@ -6,6 +6,7 @@ import {
   OnDestroy,
   OnInit,
   signal,
+  viewChild,
 } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -25,6 +26,7 @@ import moment from '../core/helpers/date-time';
 import { ToastService } from '../core/services/toast/toast.service';
 import { ProgressPhotosComponent } from './progress-photos/progress-photos.component';
 import { RescheduleCalendarComponent } from './reschedule-calendar/reschedule-calendar.component';
+import { CustomerProgramsComponent } from './customer-programs/customer-programs.component';
 
 export interface BookingRescheduleSelection {
   date: string;
@@ -55,7 +57,7 @@ interface PaymentRecord {
 
 @Component({
   selector: 'app-account-management',
-  imports: [ReactiveFormsModule, RouterModule, ProgressPhotosComponent, RescheduleCalendarComponent],
+  imports: [ReactiveFormsModule, RouterModule, ProgressPhotosComponent, RescheduleCalendarComponent, CustomerProgramsComponent],
   templateUrl: './account-management.component.html',
   styleUrl: './account-management.component.scss',
 })
@@ -89,7 +91,9 @@ export class AccountManagementComponent implements OnInit, OnDestroy {
   private toast = inject(ToastService);
   private bookingFunctions = inject(BookingFunctionsService);
   private bookingFacade = inject(BookingFacade);
+  private readonly customerPrograms = viewChild(CustomerProgramsComponent);
 
+  readonly currentCustomerUid = computed(() => this.authFunctions.currentUserProfile()?.uid ?? '');
   private readonly allBookings = signal<Booking[]>([]);
   private readonly today = signal(moment().format('YYYY-MM-DD'));
   readonly minimumRescheduleDate = computed(() =>
@@ -295,6 +299,7 @@ export class AccountManagementComponent implements OnInit, OnDestroy {
           : item),
       );
       this.toast.open('Din booking er aflyst', 'success');
+      void this.customerPrograms()?.load();
     } catch (error) {
       this.toast.open(error instanceof Error ? error.message : 'Bookingen kunne ikke aflyses', 'error');
     } finally {
