@@ -3,7 +3,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { UserProfile } from '@models/auth/interfaces';
 import { Booking } from '@models/booking/interfaces';
-import { PendingCustomerProgram } from '@models/booking/customer-program';
+import { PendingCustomerProgram, TestHealthAssessmentOutcome } from '@models/booking/customer-program';
 import { calculateProgramPrice, isValidProgramSelection, ProgramPriceQuote } from '@models/booking/program-price';
 import { BookingFacade } from '@modules/booking';
 import { AdminFunctionsService } from '../../services/admin-functions.service';
@@ -52,6 +52,7 @@ export class AdminPricingComponent implements OnInit {
   });
   readonly quotes = signal<ProgramPriceQuote[]>([]);
   readonly programs = signal<PendingCustomerProgram[]>([]);
+  readonly assessmentChoices = signal<Record<string, TestHealthAssessmentOutcome | undefined>>({});
   readonly quoteId = new FormControl('', { nonNullable: true, validators: [Validators.required] });
   readonly bookingId = new FormControl('', { nonNullable: true, validators: [Validators.required] });
   readonly programForm = new FormGroup({ quoteId: this.quoteId, bookingId: this.bookingId });
@@ -61,11 +62,34 @@ export class AdminPricingComponent implements OnInit {
   readonly contractForm = new FormGroup({
     programId: this.contractProgramId, startDate: this.contractStart, endDate: this.contractEnd,
   });
+  readonly replacementProgramId = new FormControl('', { nonNullable: true });
+  readonly replacementBookingId = new FormControl('', { nonNullable: true });
+  readonly replacementForm = new FormGroup({
+    programId: this.replacementProgramId, bookingId: this.replacementBookingId,
+  });
   private readonly selectedQuoteId = toSignal(this.quoteId.valueChanges, { initialValue: '' });
   private readonly selectedContractProgramId = toSignal(this.contractProgramId.valueChanges, { initialValue: '' });
+  private readonly selectedReplacementProgramId = toSignal(
+    this.replacementProgramId.valueChanges, { initialValue: '' },
+  );
   readonly availableQuotes = computed(() => this.quotes().filter((quote) => !quote.trainingProgramId));
   readonly selectedContractProgram = computed(() =>
     this.programs().find((program) => program.id === this.selectedContractProgramId()));
+  readonly programsNeedingReplacement = computed(() => this.programs().filter((program) =>
+    program.linkedBookingStatus === 'cancelled' &&
+    program.bookingReview?.reason === 'first_booking_cancelled'));
+  readonly selectedReplacementProgram = computed(() =>
+    this.programsNeedingReplacement().find((program) => program.id === this.selectedReplacementProgramId()));
+  readonly replacementBookings = computed(() => {
+    const program = this.selectedReplacementProgram();
+    if (!program) return [];
+    return this.bookings().filter((booking) =>
+      booking.uid === program.customerId && booking.status === 'confirmed' &&
+      booking.serviceId === program.serviceId && !booking.trainingProgramId &&
+      !this.programs().some((item) => item.firstBookingId === booking.id) &&
+      booking.programSelection?.months === program.priceSnapshot.months &&
+      booking.programSelection.sessionsPerWeek === program.priceSnapshot.sessionsPerWeek);
+  });
   readonly matchingBookings = computed(() => {
     const quote = this.availableQuotes().find((item) => item.id === this.selectedQuoteId());
     if (!quote) return [];
@@ -99,6 +123,7 @@ export class AdminPricingComponent implements OnInit {
       ]);
       this.quotes.set(quotes);
       this.programs.set(programs);
+      this.assessmentChoices.set({});
       this.loaded.set(true);
     } catch (error) {
       this.loaded.set(false);
@@ -141,13 +166,100 @@ export class AdminPricingComponent implements OnInit {
     this.contractEnd.setValue(program?.contractDraft?.endDate ?? '');
   }
 
+  selectTestHealthAssessment(programId: string, outcome: TestHealthAssessmentOutcome): void {
+    this.assessmentChoices.update((choices) => ({ ...choices, [programId]: outcome }));
+  }
+
+  async saveTestHealthAssessment(program: PendingCustomerProgram): Promise<void> {
+    const outcome = this.assessmentChoices()[program.id];
+    if (this.saving() || this.loading() || !this.loaded() || !outcome ||
+        !program.testHealthConsentRevision ||
+        (program.testHealthConsentStatus !== 'test_declined' && program.testHealthConsentStatus !== 'test_revoked')) {
+      return;
+    }
+    this.saving.set(true);
+    this.error.set('');
+    this.success.set('');
+    let saved = false;
+    try {
+      await this.admin.assessTestHealthConsent(program.id, program.testHealthConsentRevision, outcome);
+      this.assessmentChoices.update((choices) => ({ ...choices, [program.id]: undefined }));
+      this.success.set('Testvurderingen er gemt. Forløbet er stadig afventende.');
+      saved = true;
+    } catch (error) {
+      this.error.set(error instanceof Error ? error.message : 'Testvurderingen kunne ikke gemmes');
+    } finally {
+      this.saving.set(false);
+    }
+    if (saved) await this.load();
+  }
+
+  async reviewBookingChange(program: PendingCustomerProgram): Promise<void> {
+    if (this.saving() || !this.loaded() || !program.bookingReviewRequired) return;
+    const note = window.prompt('Notat til den administrative gennemgang');
+    if (!note?.trim()) return;
+    this.saving.set(true);
+    this.error.set('');
+    this.success.set('');
+    try {
+      const review = await this.admin.reviewPendingProgramBooking(program.id, note.trim());
+      this.programs.update((programs) => programs.map((item) =>
+        item.id === program.id ? {
+          ...item,
+          bookingReviewRequired: review.bookingReviewRequired,
+          bookingReview: review.bookingReview,
+        } : item));
+      this.success.set('Bookingændringen er markeret som gennemgået. Forløbet er stadig afventende.');
+    } catch (error) {
+      this.error.set(error instanceof Error ? error.message : 'Bookingændringen kunne ikke gennemgås');
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  async replaceCancelledBooking(): Promise<void> {
+    if (this.saving() || !this.loaded() || this.loading()) return;
+    const program = this.selectedReplacementProgram();
+    const booking = this.replacementBookings().find((item) => item.id === this.replacementBookingId.value);
+    if (!program || !booking) {
+      this.error.set('Vælg en aflyst første booking og en ny, passende bekræftet booking.');
+      return;
+    }
+    this.saving.set(true);
+    this.error.set('');
+    this.success.set('');
+    try {
+      const result = await this.admin.replaceCancelledProgramBooking(program.id, booking.id);
+      this.programs.update((programs) => programs.map((item) =>
+        item.id === program.id ? {
+          ...item,
+          firstBookingId: result.firstBookingId,
+          linkedBookingStatus: 'confirmed',
+          bookingReviewRequired: true,
+          bookingReview: result.bookingReview,
+          contractId: undefined,
+          contractDraft: undefined,
+        } : item));
+      this.bookingFacade.updateBooking({ ...booking, trainingProgramId: program.id });
+      this.replacementForm.reset({ programId: '', bookingId: '' });
+      this.success.set(result.supersededContractId
+        ? 'Den nye booking er knyttet. Den gamle kontraktkladde er erstattet; gennemgå bookingen, før en ny kladde oprettes.'
+        : 'Den nye booking er knyttet. Gennemgå bookingen, før en kontraktkladde oprettes.');
+    } catch (error) {
+      this.error.set(error instanceof Error ? error.message : 'Den aflyste booking kunne ikke erstattes');
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
   async createContractDraft(): Promise<void> {
     if (this.saving() || !this.loaded() || this.loading()) return;
     const program = this.programs().find((item) => item.id === this.contractProgramId.value);
-    if (!program || program.linkedBookingStatus !== 'confirmed' || (program.contractId && !program.contractDraft) ||
+    if (!program || program.linkedBookingStatus !== 'confirmed' || program.bookingReviewRequired ||
+        (program.contractId && !program.contractDraft) ||
         !this.contractStart.value || !this.contractEnd.value ||
         this.contractEnd.value < this.contractStart.value) {
-      this.error.set('Vælg et forløb med en bekræftet første booking, en redigerbar kladde og gyldige datoer.');
+      this.error.set('Vælg et forløb uden uafklaret bookingændring, med en bekræftet første booking, en redigerbar kladde og gyldige datoer.');
       return;
     }
     this.saving.set(true);

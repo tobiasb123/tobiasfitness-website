@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 import { FirebaseService } from '@modules/firebase';
 import { ToastService } from '../core/services/toast/toast.service';
@@ -7,7 +8,7 @@ import { renderDraftContractPrint } from './draft-contract-print';
 
 @Component({
   selector: 'app-contract',
-  imports: [RouterModule],
+  imports: [ReactiveFormsModule, RouterModule],
   templateUrl: './contract.component.html',
   styleUrl: './contract.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -32,6 +33,14 @@ export class ContractComponent {
   readonly guardianMode = signal(false);
   readonly guardianMessage = signal('');
   readonly guardianNeedsSignIn = signal(false);
+  readonly testSigningForm = new FormGroup({
+    fullName: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.minLength(2)] }),
+    healthConsent: new FormControl<'granted' | 'declined' | ''>('', {
+      nonNullable: true,
+      validators: [Validators.required],
+    }),
+    accepted: new FormControl(false, { nonNullable: true, validators: [Validators.requiredTrue] }),
+  });
 
   async ngOnInit(): Promise<void> {
     const token = this.route.snapshot.paramMap.get('token');
@@ -72,12 +81,43 @@ export class ContractComponent {
       this.contractsList.set(contracts);
       this.consents.set(consents);
       const contractId = this.route.snapshot.paramMap.get('id');
-      this.selectedContract.set(
+      const selected = 
         contracts.find((contract) => contract.id === contractId) ??
-        contracts.find((contract) => contract.status !== 'superseded') ?? contracts[0] ?? null,
-      );
+        contracts.find((contract) => contract.status !== 'superseded') ?? contracts[0] ?? null;
+      this.selectContract(selected);
     } catch (error) {
       this.toast.open(error instanceof Error ? error.message : 'Kontrakten kunne ikke hentes.', 'error');
+    } finally {
+      this.pending.set(false);
+    }
+  }
+
+  selectContract(contract: ContractSummary | null): void {
+    this.selectedContract.set(contract);
+    this.testSigningForm.reset({
+      fullName: contract?.testSigningAttempt?.fullName ?? '',
+      healthConsent: contract?.testSigningAttempt?.healthConsent ?? '',
+      accepted: false,
+    });
+  }
+
+  async signTestContract(contract: ContractSummary): Promise<void> {
+    if (!contract.testSigningAvailable || this.pending() || this.testSigningForm.invalid) return;
+    const { fullName, healthConsent } = this.testSigningForm.getRawValue();
+    if (!healthConsent) return;
+    this.pending.set(true);
+    try {
+      await this.contracts.signContract({
+        contractId: contract.id,
+        fullName: fullName.trim(),
+        accepted: true,
+        idempotencyKey: crypto.randomUUID(),
+        consents: { health: healthConsent },
+      });
+      this.toast.open('Testunderskrift og PDF-arkiv er gennemført. Forløbet er ikke aktiveret.', 'success');
+      await this.loadContractData();
+    } catch (error) {
+      this.toast.open(error instanceof Error ? error.message : 'Testunderskriften kunne ikke gemmes.', 'error');
     } finally {
       this.pending.set(false);
     }

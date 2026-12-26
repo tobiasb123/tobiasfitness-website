@@ -11,6 +11,24 @@
         <h2>{{ program.serviceName }}</h2>
         <p>{{ program.months }} måned(er) · {{ program.sessionsPerWeek }} træning(er) om ugen · {{ program.sessions }} timer</p>
         <p>Afventer aftale og aktivering. Prisen er ikke accepteret.</p>
+        @if (program.bookingReviewRequired) {
+          <p>En ændring af den første booking afventer administrativ gennemgang. Forløbet annulleres ikke automatisk.</p>
+        }
+        @if (program.testContractStatus === 'test_signing') {
+          <p>Testunderskriften er gemt, men test-PDF'en afventer færdiggørelse.</p>
+        } @else if (program.testContractStatus === 'test_signed') {
+          <p>Testaftalen er underskrevet til testformål. Den er ikke juridisk gyldig og aktiverer ikke forløbet.</p>
+        }
+        @if (program.testHealthConsentStatus === 'test_declined' || program.testHealthConsentStatus === 'test_revoked') {
+          <p>TEST: Helbredssamtykke er ikke givet eller er tilbagekaldt. Kontakt TBFitness om forløbet uden registrering af helbredsoplysninger.</p>
+          @if (program.testHealthConsentAssessment; as assessment) {
+            <p>Testvurdering: Forløbet {{ assessment.outcome === 'can_proceed' ? 'kan' : 'kan ikke' }} gennemføres uden registrering af helbredsoplysninger. Forløbet er ikke aktiveret.</p>
+          } @else {
+            <p>En særskilt vurdering i testmiljøet afventer.</p>
+          }
+        } @else if (program.testHealthConsentStatus === 'unavailable') {
+          <p>TEST: Helbredssamtykkets status kunne ikke bekræftes. Kontakt TBFitness.</p>
+        }
         @if (program.firstBookingStatus === 'cancelled') {
           <p>Den første booking er aflyst. Kontakt TBFitness om forløbet; det ændres ikke automatisk.</p>
         } @else if (program.firstBookingStatus === 'other') {
@@ -18,7 +36,7 @@
         }
         <a [routerLink]="['/profile/bookings', program.firstBookingId]">Se første booking</a>
         @if (program.contractId) {
-          <a [routerLink]="['/profile/contracts', program.contractId]">Se kontraktkladde</a>
+          <a [routerLink]="['/profile/contracts', program.contractId]">{{ program.testContractStatus ? 'Se testaftale' : 'Se kontraktkladde' }}</a>
         } @else {
           <p>Der er ikke oprettet en kontraktkladde endnu.</p>
         }

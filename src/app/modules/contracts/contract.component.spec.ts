@@ -5,7 +5,7 @@ import { FirebaseService } from '@modules/firebase';
 import { vi } from 'vitest';
 import { ToastService } from '../core/services/toast/toast.service';
 import { ContractComponent } from './contract.component';
-import { ContractService } from './services/contract.service';
+import { ContractService, ContractSummary } from './services/contract.service';
 
 describe('Guardian contract access', () => {
   async function setup(
@@ -68,6 +68,34 @@ describe('Guardian contract access', () => {
   });
 
   describe('Draft contract', () => {
+    it('shows a contact message when test health consent has been declined', async () => {
+      await TestBed.configureTestingModule({
+        imports: [ContractComponent],
+        providers: [
+          provideRouter([]),
+          { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({}) } } },
+          { provide: FirebaseService, useValue: {} },
+          {
+            provide: ContractService,
+            useValue: {
+              getMyContracts: vi.fn().mockResolvedValue([]),
+              getMyConsents: vi.fn().mockResolvedValue([{
+                id: 'consent', type: 'health', status: 'test_declined', details: {},
+              }]),
+            },
+          },
+          { provide: ToastService, useValue: { open: vi.fn() } },
+        ],
+      }).compileComponents();
+      const fixture = TestBed.createComponent(ContractComponent);
+      fixture.detectChanges();
+      await vi.waitFor(() => expect(fixture.componentInstance.pending()).toBe(false));
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('særskilt vurdering');
+      expect(fixture.nativeElement.textContent).toContain('ikke aktiveret');
+      fixture.destroy();
+    });
+
     it('shows the draft without presenting a signature form', async () => {
       await TestBed.configureTestingModule({
         imports: [ContractComponent],
@@ -91,9 +119,62 @@ describe('Guardian contract access', () => {
       fixture.detectChanges();
       await vi.waitFor(() => expect(fixture.componentInstance.pending()).toBe(false));
       fixture.detectChanges();
-      expect(fixture.nativeElement.textContent).toContain('Underskrift og nye samtykker er ikke tilgængelige endnu');
+      expect(fixture.nativeElement.textContent).toContain('Underskrift og nye samtykker er ikke tilgængelige her');
       expect(fixture.nativeElement.textContent).toContain('Udskriv / gem kladde som PDF');
       expect(fixture.nativeElement.querySelector('form')).toBeNull();
+      fixture.destroy();
+    });
+
+    it('offers an unselected, test-only signature and consent form when enabled by the emulator', async () => {
+      const contract: ContractSummary = {
+        id: 'test-draft', status: 'draft', templateVersion: '1.2',
+        customerId: 'customer', acceptedDocumentText: 'Aftaletekst', sha256: 'test-hash',
+        createdAt: '2030-01-01T00:00:00.000Z', updatedAt: '2030-01-01T00:00:00.000Z',
+        testSigningAvailable: true,
+      };
+      const signContract = vi.fn().mockResolvedValue({
+        id: contract.id, status: 'test_signed', pdfSha256: 'test-hash',
+      });
+      await TestBed.configureTestingModule({
+        imports: [ContractComponent],
+        providers: [
+          provideRouter([]),
+          { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({}) } } },
+          { provide: FirebaseService, useValue: {} },
+          {
+            provide: ContractService,
+            useValue: {
+              getMyContracts: vi.fn().mockResolvedValue([contract]),
+              getMyConsents: vi.fn().mockResolvedValue([]),
+              signContract,
+            },
+          },
+          { provide: ToastService, useValue: { open: vi.fn() } },
+        ],
+      }).compileComponents();
+      const fixture = TestBed.createComponent(ContractComponent);
+      fixture.detectChanges();
+      await vi.waitFor(() => expect(fixture.componentInstance.pending()).toBe(false));
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.textContent).toContain('TESTMILJØ');
+      expect(fixture.nativeElement.textContent).toContain('Der anmodes ikke om samtykke til billeder eller videoer');
+      expect([...fixture.nativeElement.querySelectorAll('input[type="radio"]')]
+        .every((input: HTMLInputElement) => !input.checked)).toBe(true);
+      expect((fixture.nativeElement.querySelector('input[type="checkbox"]') as HTMLInputElement).checked).toBe(false);
+      expect((fixture.nativeElement.querySelector('button[type="submit"]') as HTMLButtonElement).disabled).toBe(true);
+
+      fixture.componentInstance.testSigningForm.controls.fullName.setValue('Test Kunde');
+      fixture.componentInstance.testSigningForm.controls.healthConsent.setValue('declined');
+      fixture.componentInstance.testSigningForm.controls.accepted.setValue(true);
+      await fixture.componentInstance.signTestContract(contract);
+
+      expect(signContract).toHaveBeenCalledWith(expect.objectContaining({
+        contractId: contract.id,
+        fullName: 'Test Kunde',
+        accepted: true,
+        consents: { health: 'declined' },
+      }));
       fixture.destroy();
     });
 

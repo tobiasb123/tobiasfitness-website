@@ -21,7 +21,13 @@ export interface PendingCustomerProgram {
   quoteId: string;
   contractId?: string;
   contractDraft?: { startDate: string; endDate: string };
+  testContractStatus?: TestContractStatus;
+  testHealthConsentStatus?: TestHealthConsentStatus;
+  testHealthConsentRevision?: string;
+  testHealthConsentAssessment?: TestHealthConsentAssessment;
   linkedBookingStatus?: 'confirmed' | 'cancelled' | 'other' | 'unavailable';
+  bookingReviewRequired?: boolean;
+  bookingReview?: PendingProgramBookingReview;
   priceSnapshot: CustomerProgramPriceSnapshot;
   status: 'pending';
   kind: 'quote-draft-v1';
@@ -29,6 +35,28 @@ export interface PendingCustomerProgram {
   createdBy: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export type TestContractStatus = 'test_signing' | 'test_signed';
+export type TestHealthConsentStatus = 'test_granted' | 'test_declined' | 'test_revoked' | 'unavailable';
+export type TestHealthAssessmentOutcome = 'can_proceed' | 'cannot_proceed';
+export interface TestHealthConsentAssessment {
+  outcome: TestHealthAssessmentOutcome;
+  assessedAt: string;
+}
+
+export type PendingProgramBookingReviewReason =
+  | 'first_booking_cancelled' | 'first_booking_rescheduled' | 'first_booking_replaced';
+
+export interface PendingProgramBookingReview {
+  reason: PendingProgramBookingReviewReason;
+  bookingId: string;
+  at: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+  reviewNote?: string;
+  replacedBookingId?: string;
+  replacementBookingId?: string;
 }
 
 export interface CustomerPendingProgramSummary {
@@ -39,7 +67,12 @@ export interface CustomerPendingProgramSummary {
   sessions: number;
   firstBookingId: string;
   firstBookingStatus: 'confirmed' | 'cancelled' | 'other';
+  bookingReviewRequired?: boolean;
+  bookingReviewReason?: PendingProgramBookingReviewReason;
   contractId?: string;
+  testContractStatus?: TestContractStatus;
+  testHealthConsentStatus?: TestHealthConsentStatus;
+  testHealthConsentAssessment?: TestHealthConsentAssessment;
 }
 
 export interface CustomerPendingProgramsResponse {

@@ -27,4 +27,5 @@ function run(command) {
 }
 
 run('npm --prefix functions run build');
+process.env.CONTRACT_TEST_SIGNING = '1';
 run('firebase emulators:start --project demo-tbfitness --only auth,firestore,functions,storage');

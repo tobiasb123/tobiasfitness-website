@@ -36,6 +36,7 @@ import {
 import { createCalendarFeed } from './common/calendar-feed.common';
 import { calendarBookingMail } from './common/calendar-booking-mail.common';
 import { assertFeeFreeChange } from './common/booking-fee.common';
+import { markPendingProgramBookingReview } from '../customer-programs/common/pending-program-booking-review';
 import moment = require('moment-timezone');
 
 const firestore = getFirestore();
@@ -605,6 +606,9 @@ export const cancelBooking = createAuthEndpoint(async (req, res, user) => {
     const hoursUntilStart = assertFeeFreeChange(parseBookingStart(booking), now);
     const feeOre = 0;
     const nowIso = now.toISOString();
+    await markPendingProgramBookingReview(
+      transaction, booking, bookingId, 'first_booking_cancelled', nowIso,
+    );
     transaction.update(ref, {
       status: 'cancelled',
       cancelledAt: nowIso,
@@ -715,6 +719,9 @@ export const rescheduleBooking = createAuthEndpoint(async (req, res, user) => {
     }
     const feeOre = 0;
     const nowIso = now.toISOString();
+    await markPendingProgramBookingReview(
+      transaction, booking, bookingId, 'first_booking_rescheduled', nowIso,
+    );
     transaction.set(lock, { updatedAt: new Date() });
     transaction.update(ref, {
       date: requestedDate,

@@ -2,12 +2,19 @@ export type TrainingProgramStatus = 'pending' | 'active' | 'paused' | 'completed
 export type SessionCreditStatus = 'available' | 'reserved' | 'completed';
 export type ContractStatus =
   | 'draft'
+  | 'test_signing'
+  | 'test_signed'
   | 'pending'
   | 'awaiting_guardian'
   | 'signed'
   | 'superseded'
   | 'cancelled';
-export type ConsentStatus = 'granted' | 'revoked';
+export type ConsentStatus =
+  | 'granted'
+  | 'revoked'
+  | 'test_granted'
+  | 'test_declined'
+  | 'test_revoked';
 export type PaymentStatus = 'pending' | 'partially_paid' | 'paid' | 'overdue' | 'cancelled' | 'refunded';
 export type FeeStatus = 'pending' | 'attached' | 'paid' | 'waived' | 'cancelled';
 export type RefundStatus = 'requested' | 'approved' | 'paid' | 'rejected' | 'cancelled';
@@ -77,15 +84,32 @@ export interface Contract {
   status: ContractStatus;
   acceptedDocumentText: string;
   sha256: string;
+  testOnly?: boolean;
   pdfStoragePath?: string;
   pdfSha256?: string;
   createdAt: string;
   updatedAt: string;
 }
 
+export interface ContractAuditEvent {
+  type?: string;
+  status?: string;
+  at: string;
+  uid?: string;
+  source?: string;
+}
+
 export interface ContractSignature {
   id: string;
   contractId: string;
+  customerId: string;
+  bookingId?: string;
+  trainingProgramId?: string;
+  templateVersion?: string;
+  acceptedDocumentText?: string;
+  idempotencyKey?: string;
+  testOnly?: boolean;
+  consentChoices?: { health: 'granted' | 'declined' };
   signerUid?: string;
   signerRole: 'customer' | 'guardian';
   fullName: string;
@@ -93,7 +117,8 @@ export interface ContractSignature {
   authenticationMethod: string;
   signedAt: string;
   documentSha256: string;
-  status: 'signed';
+  status: 'signed' | 'test_pending_pdf' | 'test_signed';
+  history?: ContractAuditEvent[];
 }
 
 export interface ContractInvitation {
@@ -109,15 +134,29 @@ export interface ContractInvitation {
   createdAt: string;
 }
 
+export interface TestHealthConsentAssessmentRecord {
+  id: string;
+  outcome: 'can_proceed' | 'cannot_proceed';
+  consentStatus: 'test_declined' | 'test_revoked';
+  consentDecisionAt: string;
+  assessedAt: string;
+  assessedBy: string;
+}
+
 export interface Consent {
   id: string;
   customerId: string;
   contractId?: string;
   type: 'health' | 'image_video' | 'guardian' | 'start_before_cooling_off';
   status: ConsentStatus;
+  testOnly?: boolean;
   grantedAt?: string;
+  decidedAt?: string;
   revokedAt?: string;
   details: Record<string, unknown>;
+  history?: ContractAuditEvent[];
+  testAssessment?: TestHealthConsentAssessmentRecord;
+  testAssessmentHistory?: TestHealthConsentAssessmentRecord[];
   createdAt: string;
   updatedAt: string;
 }

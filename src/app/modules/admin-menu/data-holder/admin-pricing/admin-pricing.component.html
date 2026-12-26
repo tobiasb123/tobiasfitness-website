@@ -66,11 +66,76 @@
         @case ('other') { <p>Første booking er ikke bekræftet. Kontrollér bookingen, før aftalen fortsætter.</p> }
         @default { <p>Første booking kunne ikke bekræftes. Kontrollér tilknytningen, før aftalen fortsætter.</p> }
       }
+      @if (program.bookingReviewRequired) {
+        <p role="status">Bookingændringen kræver administrativ gennemgang. Forløbet annulleres ikke automatisk.</p>
+        <button type="button" (click)="reviewBookingChange(program)" [disabled]="saving()">
+          Markér bookingændringen som gennemgået
+        </button>
+      } @else if (program.bookingReview?.reviewedAt) {
+        <p>Bookingændringen er gennemgået: {{ program.bookingReview?.reviewNote }}</p>
+      }
+      @if (program.testContractStatus === 'test_signing') {
+        <p>TEST: Underskriften er gemt, men test-PDF'en afventer færdiggørelse.</p>
+      } @else if (program.testContractStatus === 'test_signed') {
+        <p>TEST: Aftalen er testunderskrevet og ikke juridisk gyldig. Forløbet er ikke aktiveret.</p>
+      }
+      @if (program.testHealthConsentStatus === 'test_declined' || program.testHealthConsentStatus === 'test_revoked') {
+        <p role="status">TEST: Helbredssamtykke er afvist eller tilbagekaldt. Kontakt kunden, og vurder særskilt, om forløbet kan gennemføres forsvarligt uden registrering af helbredsoplysninger.</p>
+        @if (program.testHealthConsentAssessment; as assessment) {
+          <p>Seneste testvurdering: {{ assessment.outcome === 'can_proceed' ? 'Kan gennemføres' : 'Kan ikke gennemføres' }} uden registrering af helbredsoplysninger.</p>
+        }
+        @if (program.testHealthConsentRevision) {
+          <fieldset>
+            <legend>Registrér testvurdering for {{ customerName(program.customerId) }} · {{ program.serviceName }}</legend>
+            <label>
+              <input type="radio" [name]="'test-health-' + program.id" [checked]="assessmentChoices()[program.id] === 'can_proceed'"
+                (change)="selectTestHealthAssessment(program.id, 'can_proceed')" />
+              Kan gennemføres forsvarligt uden registrering af helbredsoplysninger
+            </label>
+            <label>
+              <input type="radio" [name]="'test-health-' + program.id" [checked]="assessmentChoices()[program.id] === 'cannot_proceed'"
+                (change)="selectTestHealthAssessment(program.id, 'cannot_proceed')" />
+              Kan ikke gennemføres forsvarligt uden registrering af helbredsoplysninger
+            </label>
+            <button type="button" [disabled]="saving() || loading() || !assessmentChoices()[program.id]"
+              (click)="saveTestHealthAssessment(program)">Gem testvurdering</button>
+          </fieldset>
+          <p>Gem ingen helbredsoplysninger. Testvurderingen aktiverer ikke forløbet.</p>
+        }
+      } @else if (program.testHealthConsentStatus === 'unavailable') {
+        <p role="status">TEST: Helbredssamtykkets status kunne ikke bekræftes. Kontrollér aftalen, før der foretages en vurdering.</p>
+      }
       <small>Forløbs-ID: {{ program.id }}</small>
-      @if (program.contractId) { <small>Kontraktkladde-ID: {{ program.contractId }}</small> }
+      @if (program.contractId) { <small>{{ program.testContractStatus ? 'Kontrakt-ID' : 'Kontraktkladde-ID' }}: {{ program.contractId }}</small> }
       @if (program.contractDraft; as draft) { <p>Kladdens datoer: {{ draft.startDate }} – {{ draft.endDate }}</p> }
       @else if (program.contractId) { <p>Kontrakten kan ikke redigeres her.</p> }
     </article>
+  }
+  @if (programsNeedingReplacement().length) {
+    <h3>Erstat aflyst første booking</h3>
+    <p>Vælg en ny bekræftet booking til samme kunde, ydelse og forløbsvalg. En eksisterende kontraktkladde markeres som erstattet. Den nye booking kræver stadig administrativ gennemgang.</p>
+    <form [formGroup]="replacementForm" (ngSubmit)="replaceCancelledBooking()" class="pricing-form">
+      <label for="replacement-program">Afventende forløb</label>
+      <select id="replacement-program" [formControl]="replacementProgramId" required>
+        <option value="">Vælg forløb</option>
+        @for (program of programsNeedingReplacement(); track program.id) {
+          <option [value]="program.id">{{ customerName(program.customerId) }} · {{ program.serviceName }} · {{ program.priceSnapshot.months }} måned(er)</option>
+        }
+      </select>
+      <label for="replacement-booking">Ny bekræftet booking</label>
+      <select id="replacement-booking" [formControl]="replacementBookingId" required>
+        <option value="">Vælg booking</option>
+        @for (booking of replacementBookings(); track booking.id) {
+          <option [value]="booking.id">{{ booking.date }} · {{ booking.timePeriod.start.hour }}:{{ booking.timePeriod.start.minute }} · {{ booking.service }}</option>
+        }
+      </select>
+      @if (selectedReplacementProgram() && !replacementBookings().length) {
+        <p>Ingen bekræftet booking passer til dette forløb.</p>
+      }
+      <button type="submit" [disabled]="saving() || loading() || !loaded()">
+        Erstat første booking
+      </button>
+    </form>
   }
   <h3>Opret eller ret kontraktkladde</h3>
   <p>Kontrollér, at datoerne passer til varigheden. Ved rettelse oprettes en ny kladde, og den tidligere markeres som erstattet. Ingen af dem er underskrevet.</p>
@@ -79,14 +144,14 @@
     <select id="contract-program" [formControl]="contractProgramId" (change)="onContractProgramChange()" required>
       <option value="">Vælg forløb</option>
       @for (program of programs(); track program.id) {
-        <option [value]="program.id" [disabled]="program.linkedBookingStatus !== 'confirmed' || (!!program.contractId && !program.contractDraft)">{{ customerName(program.customerId) }} · {{ program.serviceName }} · {{ program.priceSnapshot.months }} måned(er){{ program.contractId ? ' · har kladde' : '' }}{{ program.linkedBookingStatus !== 'confirmed' ? ' · booking kræver kontrol' : '' }}</option>
+        <option [value]="program.id" [disabled]="program.linkedBookingStatus !== 'confirmed' || program.bookingReviewRequired || (!!program.contractId && !program.contractDraft)">{{ customerName(program.customerId) }} · {{ program.serviceName }} · {{ program.priceSnapshot.months }} måned(er){{ program.contractId ? ' · har kladde' : '' }}{{ program.linkedBookingStatus !== 'confirmed' ? ' · booking kræver kontrol' : '' }}{{ program.bookingReviewRequired ? ' · administrativ gennemgang kræves' : '' }}</option>
       }
     </select>
     <label for="contract-start">Startdato</label>
     <input id="contract-start" type="date" [formControl]="contractStart" required />
     <label for="contract-end">Slutdato</label>
     <input id="contract-end" type="date" [formControl]="contractEnd" required />
-    <button type="submit" [disabled]="saving() || loading() || !loaded() || (selectedContractProgram() && selectedContractProgram()?.linkedBookingStatus !== 'confirmed')">
+    <button type="submit" [disabled]="saving() || loading() || !loaded() || (selectedContractProgram() && (selectedContractProgram()?.linkedBookingStatus !== 'confirmed' || selectedContractProgram()?.bookingReviewRequired))">
       {{ selectedContractProgram()?.contractId ? 'Gem rettet kontraktkladde' : 'Opret kontraktkladde' }}
     </button>
   </form>

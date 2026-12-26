@@ -8,6 +8,7 @@
     "emulators": "node scripts/start-emulators.cjs",
     "emulators:seed": "node scripts/seed-emulators.cjs",
     "test:pricing": "node --test functions/test/program-price.test.cjs functions/test/pricing-endpoints.test.cjs",
+    "test:booking-program": "node scripts/run-booking-program-emulator-tests.cjs",
     "emulators:test": "node functions/test/contract-template.test.cjs && node functions/test/schedule-transaction.test.cjs && node functions/test/booking-fee-guard.test.cjs && node functions/test/emulator-mail.test.cjs && node functions/test/emulator-booking.test.cjs && node functions/test/emulator-reservation.test.cjs && node functions/test/emulator-fees.test.cjs && node functions/test/emulator-guardian-access.test.cjs",
     "del:dist": "npx rimraf dist",
     "build": "npm run del:dist && ng build",

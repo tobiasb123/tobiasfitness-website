@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'crypto';
 import { getAuth } from 'firebase-admin/auth';
-import { getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
@@ -8,12 +8,15 @@ import { createAdminEndpoint, createAuthEndpoint } from '../../shared/http';
 import { getUser } from '../auth/common/auth.common';
 import { sendMail } from '../mail/common/mail.common';
 import { CONTRACT_TEMPLATE } from './contract-template';
+import { isTestSigningEnabled } from './test-signing';
 
 const firestore = getFirestore();
 const templatesCollection = firestore.collection('contractTemplates');
 const contractsCollection = firestore.collection('contracts');
 const signaturesCollection = firestore.collection('contractSignatures');
 const invitationsCollection = firestore.collection('contractInvitations');
+const contractEventsCollection = firestore.collection('contractEvents');
+const consentsCollection = firestore.collection('consents');
 
 const sha256 = (value: string): string =>
   createHash('sha256').update(value, 'utf8').digest('hex');
@@ -31,6 +34,19 @@ const templateText = `${CONTRACT_TEMPLATE.title}\n\nVERSION ${CONTRACT_TEMPLATE.
 const assertDraftOnly = (): void => {
   throw new HttpsError('failed-precondition', 'Underskrift og nye samtykker er ikke tilgængelige endnu');
 };
+
+const assertTestSigningEnabled = (): void => {
+  if (!isTestSigningEnabled()) {
+    throw new HttpsError(
+      'failed-precondition',
+      'Underskrift og samtykker er kun tilgængelige i det lokale testmiljø',
+    );
+  }
+};
+
+const getContractsBucket = () => isTestSigningEnabled()
+  ? getStorage().bucket('demo-tbfitness.appspot.com')
+  : getStorage().bucket();
 
 export const getContractTemplates = createAdminEndpoint(async (req, res) => {
   const snapshot = await templatesCollection.get();
@@ -76,7 +92,26 @@ export const getMyContracts = createAuthEndpoint(async (req, res, user) => {
   const snapshot = await contractsCollection
     .where('customerId', '==', user.uid)
     .get();
-  res.json(snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
+  const contracts = await Promise.all(snapshot.docs.map(async (doc) => {
+    const data = doc.data();
+    let testSigningAttempt;
+    if (isTestSigningEnabled() && data.status === 'test_signing') {
+      const signature = (await signaturesCollection.doc(`${doc.id}-test-customer`).get()).data();
+      if (signature?.status === 'test_pending_pdf' && signature.signerUid === user.uid) {
+        testSigningAttempt = {
+          fullName: signature.fullName,
+          healthConsent: signature.consentChoices?.health,
+        };
+      }
+    }
+    return {
+      id: doc.id,
+      ...data,
+      testSigningAvailable: isTestSigningEnabled(),
+      ...(testSigningAttempt ? { testSigningAttempt } : {}),
+    };
+  }));
+  res.json(contracts);
 });
 
 export const createContract = createAuthEndpoint(async (req, res, user) => {
@@ -170,6 +205,9 @@ export const createProgramContractDraft = createAdminEndpoint(async (req, res, u
         typeof program.firstBookingId !== 'string' || !program.firstBookingId ||
         program.firstBookingId.includes('/')) {
       throw new HttpsError('failed-precondition', 'Det afventende forløb er ugyldigt');
+    }
+    if (program.bookingReviewRequired === true) {
+      throw new HttpsError('failed-precondition', 'Den første booking kræver administrativ gennemgang');
     }
     let existing: FirebaseFirestore.DocumentData | undefined;
     if (program.contractId) {
@@ -292,7 +330,7 @@ Kontrakt-ID: ${contractRef.id}\n`,
 });
 
 export const signContract = createAuthEndpoint(async (req, res, user) => {
-  assertDraftOnly();
+  assertTestSigningEnabled();
   const body = req.body as {
     contractId?: unknown;
     fullName?: unknown;
@@ -304,6 +342,10 @@ export const signContract = createAuthEndpoint(async (req, res, user) => {
   if (!contractId || contractId.includes('/')) {
     throw new HttpsError('invalid-argument', 'Kontraktens id er ugyldigt');
   }
+  const idempotencyKey = typeof body.idempotencyKey === 'string' ? body.idempotencyKey.trim() : '';
+  if (idempotencyKey.length < 8 || idempotencyKey.length > 128) {
+    throw new HttpsError('invalid-argument', 'Underskriftsnøglen er ugyldig');
+  }
   if (body.accepted !== true) {
     throw new HttpsError('failed-precondition', 'Kontrakten skal accepteres aktivt');
   }
@@ -311,16 +353,41 @@ export const signContract = createAuthEndpoint(async (req, res, user) => {
     throw new HttpsError('invalid-argument', 'Underskriverens fulde navn er påkrævet');
   }
   const fullName = body.fullName.trim();
+  const consents = body.consents as { health?: unknown } | undefined;
+  if (consents?.health !== 'granted' && consents?.health !== 'declined') {
+    throw new HttpsError('invalid-argument', 'Vælg særskilt, om du giver samtykke til helbredsoplysninger');
+  }
   const authUser = await getAuth().getUser(user.uid);
   if (!authUser.emailVerified || !authUser.email) {
     throw new HttpsError('failed-precondition', 'Din e-mailadresse skal være bekræftet');
   }
   const profile = await getUser(user.uid);
+  const expectedName = `${profile.firstName ?? ''} ${profile.lastName ?? ''}`.trim();
+  if (fullName.localeCompare(expectedName, 'da') !== 0) {
+    throw new HttpsError('invalid-argument', 'Det fulde navn skal matche kundens profil');
+  }
+  const dateOfBirth = typeof profile.dateOfBirth === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(profile.dateOfBirth)
+    ? new Date(`${profile.dateOfBirth}T00:00:00.000Z`)
+    : null;
+  if (!dateOfBirth || Number.isNaN(dateOfBirth.getTime()) ||
+      dateOfBirth.toISOString().slice(0, 10) !== profile.dateOfBirth) {
+    throw new HttpsError('failed-precondition', 'En gyldig fødselsdato er påkrævet');
+  }
+  const today = new Date();
+  let age = today.getUTCFullYear() - dateOfBirth.getUTCFullYear();
+  if (today.getUTCMonth() < dateOfBirth.getUTCMonth() ||
+      (today.getUTCMonth() === dateOfBirth.getUTCMonth() && today.getUTCDate() < dateOfBirth.getUTCDate())) {
+    age--;
+  }
+  if (age < 18) {
+    throw new HttpsError('failed-precondition', 'Værgeunderskrift er ikke tilgængelig i denne testfase');
+  }
 
   const contractRef = contractsCollection.doc(contractId);
-  const signatureRef = signaturesCollection.doc(contractId);
-  const now = new Date().toISOString();
-  await firestore.runTransaction(async (transaction) => {
+  const signatureRef = signaturesCollection.doc(`${contractId}-test-customer`);
+  const healthConsentRef = consentsCollection.doc(`${contractId}-test-health`);
+  const attempt = await firestore.runTransaction(async (transaction) => {
     const [contractSnapshot, signatureSnapshot] = await Promise.all([
       transaction.get(contractRef),
       transaction.get(signatureRef),
@@ -328,74 +395,202 @@ export const signContract = createAuthEndpoint(async (req, res, user) => {
     if (!contractSnapshot.exists) {
       throw new HttpsError('not-found', 'Kontrakten blev ikke fundet');
     }
-    if (signatureSnapshot.exists) {
-      return;
-    }
     const contract = contractSnapshot.data() as FirebaseFirestore.DocumentData;
     if (contract.customerId !== user.uid) {
       throw new HttpsError('permission-denied', 'Kontrakten tilhører ikke denne bruger');
     }
-    if (contract.status === 'signed') {
-      return;
+    if (signatureSnapshot.exists) {
+      const signature = signatureSnapshot.data() as FirebaseFirestore.DocumentData;
+      if (signature.signerUid !== user.uid) {
+        throw new HttpsError('permission-denied', 'Underskriften tilhører en anden bruger');
+      }
+      if (signature.status === 'test_signed' && contract.status === 'test_signed' &&
+          typeof contract.pdfSha256 === 'string') {
+        return { completed: true, pdfSha256: contract.pdfSha256 };
+      }
+      if (signature.status !== 'test_pending_pdf' || contract.status !== 'test_signing' ||
+          signature.fullName !== fullName || signature.verifiedEmail !== authUser.email ||
+          signature.consentChoices?.health !== consents.health) {
+        throw new HttpsError('failed-precondition', 'Det igangværende testunderskriftsforsøg kan ikke ændres');
+      }
+      if (typeof signature.acceptedDocumentText !== 'string' ||
+          signature.acceptedDocumentText !== contract.acceptedDocumentText ||
+          sha256(signature.acceptedDocumentText) !== signature.documentSha256 ||
+          signature.documentSha256 !== contract.sha256) {
+        throw new HttpsError('failed-precondition', 'Den gemte testkontrakt stemmer ikke med underskriften');
+      }
+      return {
+        completed: false,
+        contract: { ...contract, signedAt: signature.signedAt },
+        signature,
+      };
     }
-    const expectedName = `${profile.firstName ?? ''} ${profile.lastName ?? ''}`.trim();
-    if (fullName.localeCompare(expectedName, 'da') !== 0) {
-      throw new HttpsError('invalid-argument', 'Det fulde navn skal matche kundens profil');
+    if (contract.status !== 'draft' || contract.templateVersion !== CONTRACT_TEMPLATE.version) {
+      throw new HttpsError('failed-precondition', 'Kun en aktuel kontraktkladde kan underskrives i test');
     }
     const documentText = String(contract.acceptedDocumentText ?? '');
     const documentSha = sha256(documentText);
-    transaction.update(contractRef, {
-      status: 'signed',
-      signedAt: now,
-      updatedAt: now,
-      sha256: documentSha,
-      signerId: user.uid,
-    });
-    transaction.create(signatureRef, {
+    if (documentSha !== contract.sha256 ||
+        !documentText.includes(`Fulde navn: ${expectedName}`) ||
+        !documentText.includes(`E-mail: ${authUser.email}`)) {
+      throw new HttpsError('failed-precondition', 'Kontraktens kundeoplysninger eller hash er ændret');
+    }
+    if (typeof contract.trainingProgramId !== 'string' || typeof contract.bookingId !== 'string') {
+      throw new HttpsError('failed-precondition', 'Kontrakten mangler et tilknyttet kundeforløb og en booking');
+    }
+    const programRef = firestore.collection('trainingPrograms').doc(contract.trainingProgramId);
+    const bookingRef = firestore.collection('bookings').doc(contract.bookingId);
+    const [programSnapshot, bookingSnapshot] = await Promise.all([
+      transaction.get(programRef),
+      transaction.get(bookingRef),
+    ]);
+    const program = programSnapshot.data();
+    const booking = bookingSnapshot.data();
+    if (!program || program.customerId !== user.uid || program.kind !== 'quote-draft-v1' ||
+        program.status !== 'pending' || program.priceStatus !== 'proposed' ||
+        program.firstBookingId !== contract.bookingId || program.contractId !== contractId ||
+        program.bookingReviewRequired === true || !booking || booking.uid !== user.uid ||
+        booking.status !== 'confirmed' || booking.trainingProgramId !== contract.trainingProgramId) {
+      throw new HttpsError('failed-precondition', 'Kundeforløbets første booking skal være bekræftet og gennemgået');
+    }
+    const now = new Date().toISOString();
+    const signature = {
       contractId,
       customerId: user.uid,
+      bookingId: contract.bookingId,
+      trainingProgramId: contract.trainingProgramId,
+      templateVersion: contract.templateVersion,
+      acceptedDocumentText: documentText,
       signerUid: user.uid,
       signerRole: 'customer',
       fullName,
       verifiedEmail: authUser.email,
-      authenticationMethod: 'firebase-email-password',
+      authenticationMethod: 'firebase-email-password-test',
       signedAt: now,
       documentSha256: documentSha,
-      status: 'signed',
-      idempotencyKey: typeof body.idempotencyKey === 'string'
-        ? body.idempotencyKey
-        : null,
-      history: [{
-        type: 'signed',
-        at: now,
-        uid: user.uid,
-      }],
+      status: 'test_pending_pdf',
+      testOnly: true,
+      idempotencyKey,
+      consentChoices: { health: consents.health },
+      history: [{ type: 'test_signing_started', at: now, uid: user.uid }],
+    };
+    transaction.update(contractRef, {
+      status: 'test_signing',
+      testOnly: true,
+      updatedAt: now,
     });
+    transaction.create(signatureRef, signature);
+    return { completed: false, contract: { ...contract, signedAt: now }, signature };
   });
 
-  const contractSnapshot = await contractRef.get();
-  const contract = contractSnapshot.data() as FirebaseFirestore.DocumentData;
-  const pdfBuffer = await generateContractPdf(contractId, contract, fullName, authUser.email);
+  if (attempt.completed) {
+    res.json({ id: contractId, status: 'test_signed', pdfSha256: attempt.pdfSha256 });
+    return;
+  }
+
+  const { contract, signature } = attempt;
+  let pdfBuffer: Buffer;
+  try {
+    pdfBuffer = await generateContractPdf(contractId, contract, fullName, authUser.email, true);
+  } catch (error) {
+    console.error('Testkontraktens PDF kunne ikke genereres', error);
+    throw new HttpsError('internal', 'Testunderskriften er gemt, men PDF’en kunne ikke genereres. Prøv igen.');
+  }
   const pdfSha = sha256Buffer(pdfBuffer);
-  const storagePath = `contracts/${user.uid}/${contractId}/contract-v${CONTRACT_TEMPLATE.version}.pdf`;
-  await getStorage().bucket().file(storagePath).save(pdfBuffer, {
-    contentType: 'application/pdf',
-    metadata: {
-      contentDisposition: `attachment; filename="TBFitness-kontrakt-${contractId}.pdf"`,
+  const storagePath = `contracts-test/${user.uid}/${contractId}/contract-v${CONTRACT_TEMPLATE.version}.pdf`;
+  const downloadToken = randomBytes(32).toString('hex');
+  try {
+    await getContractsBucket().file(storagePath).save(pdfBuffer, {
+      contentType: 'application/pdf',
       metadata: {
-        contractId,
-        contractVersion: CONTRACT_TEMPLATE.version,
+        contentDisposition: `attachment; filename="TBFitness-testkontrakt-${contractId}.pdf"`,
+        metadata: {
+          contractId,
+          contractVersion: CONTRACT_TEMPLATE.version,
+          testOnly: 'true',
+          firebaseStorageDownloadTokens: downloadToken,
+        },
       },
-    },
-  });
-  await contractRef.update({
-    pdfStoragePath: storagePath,
-    pdfSha256: pdfSha,
-    updatedAt: new Date().toISOString(),
+    });
+  } catch (error) {
+    console.error('Testkontraktens PDF kunne ikke gemmes i Storage-emulatoren', error);
+    throw new HttpsError('internal', 'Testunderskriften er gemt, men PDF’en kunne ikke arkiveres. Prøv igen.');
+  }
+  const healthConsentStatus = signature.consentChoices.health === 'granted'
+    ? 'test_granted'
+    : 'test_declined';
+  await firestore.runTransaction(async (transaction) => {
+    const [contractSnapshot, signatureSnapshot, healthConsentSnapshot] = await Promise.all([
+      transaction.get(contractRef),
+      transaction.get(signatureRef),
+      transaction.get(healthConsentRef),
+    ]);
+    if (!contractSnapshot.exists || !signatureSnapshot.exists) {
+      throw new HttpsError('failed-precondition', 'Testunderskriften kunne ikke færdiggøres');
+    }
+    const currentContract = contractSnapshot.data() as FirebaseFirestore.DocumentData;
+    const currentSignature = signatureSnapshot.data() as FirebaseFirestore.DocumentData;
+    if (currentSignature.signerUid !== user.uid || currentContract.customerId !== user.uid) {
+      throw new HttpsError('permission-denied', 'Underskriften tilhører en anden bruger');
+    }
+    if (currentSignature.status === 'test_signed' && currentContract.status === 'test_signed' &&
+        currentContract.pdfSha256 === pdfSha) {
+      return;
+    }
+    if (currentSignature.status !== 'test_pending_pdf' || currentContract.status !== 'test_signing' ||
+        typeof currentSignature.acceptedDocumentText !== 'string' ||
+        currentSignature.acceptedDocumentText !== currentContract.acceptedDocumentText ||
+        sha256(currentSignature.acceptedDocumentText) !== currentSignature.documentSha256 ||
+        currentSignature.documentSha256 !== currentContract.sha256 || healthConsentSnapshot.exists) {
+      throw new HttpsError('failed-precondition', 'Kontrakten blev ændret, mens PDF’en blev arkiveret');
+    }
+    const now = new Date().toISOString();
+    transaction.update(contractRef, {
+      status: 'test_signed',
+      testOnly: true,
+      signedAt: currentSignature.signedAt,
+      signerId: user.uid,
+      pdfStoragePath: storagePath,
+      pdfSha256: pdfSha,
+      updatedAt: now,
+    });
+    transaction.update(signatureRef, {
+      status: 'test_signed',
+      pdfSha256: pdfSha,
+      history: FieldValue.arrayUnion({ type: 'test_pdf_archived', at: now, uid: user.uid }),
+    });
+    transaction.create(healthConsentRef, {
+      customerId: user.uid,
+      contractId,
+      type: 'health',
+      testOnly: true,
+      status: healthConsentStatus,
+      decidedAt: currentSignature.signedAt,
+      documentSha256: currentSignature.documentSha256,
+      signatureId: signatureRef.id,
+      details: { contractVersion: currentContract.templateVersion },
+      history: [{
+        status: healthConsentStatus,
+        at: currentSignature.signedAt,
+        source: 'test-contract-signing',
+      }],
+      createdAt: currentSignature.signedAt,
+      updatedAt: now,
+    });
+    const eventRef = contractEventsCollection.doc();
+    transaction.create(eventRef, {
+      contractId,
+      customerId: user.uid,
+      type: 'test_signed',
+      at: now,
+      actorUid: user.uid,
+      documentSha256: currentSignature.documentSha256,
+      pdfSha256: pdfSha,
+    });
   });
   res.json({
     id: contractId,
-    status: 'signed',
+    status: 'test_signed',
     pdfSha256: pdfSha,
   });
 });
@@ -448,21 +643,29 @@ export const revokeConsent = createAuthEndpoint(async (req, res, user) => {
     throw new HttpsError('invalid-argument', 'Samtykkets id er ugyldigt');
   }
   const consentRef = firestore.collection('consents').doc(consentId);
-  await firestore.runTransaction(async (transaction) => {
+  const status = await firestore.runTransaction(async (transaction) => {
     const snapshot = await transaction.get(consentRef);
     if (!snapshot.exists) {
       throw new HttpsError('not-found', 'Samtykket blev ikke fundet');
     }
-    if (snapshot.data()?.customerId !== user.uid) {
+    const consent = snapshot.data();
+    if (consent?.customerId !== user.uid) {
       throw new HttpsError('permission-denied', 'Samtykket tilhører ikke denne bruger');
     }
+    if (consent.status !== 'granted' && consent.status !== 'test_granted') {
+      throw new HttpsError('failed-precondition', 'Kun et aktivt samtykke kan tilbagekaldes');
+    }
+    const now = new Date().toISOString();
+    const nextStatus = consent.status === 'test_granted' ? 'test_revoked' : 'revoked';
     transaction.update(consentRef, {
-      status: 'revoked',
-      revokedAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      status: nextStatus,
+      revokedAt: now,
+      updatedAt: now,
+      history: FieldValue.arrayUnion({ status: nextStatus, at: now, source: 'customer-revocation' }),
     });
+    return nextStatus;
   });
-  res.json({ id: consentId, status: 'revoked' });
+  res.json({ id: consentId, status });
 });
 
 export const getMyConsents = createAuthEndpoint(async (req, res, user) => {
@@ -694,10 +897,28 @@ export const getContractDownloadUrl = createAuthEndpoint(async (req, res, user) 
   if (contract?.customerId !== user.uid && !profile.admin) {
     throw new HttpsError('permission-denied', 'Kontrakten tilhører ikke denne bruger');
   }
+  if (contract?.status !== 'signed' && contract?.status !== 'test_signed') {
+    throw new HttpsError('failed-precondition', 'Kun en arkiveret underskrevet kontrakt kan hentes');
+  }
+  if (contract.status === 'test_signed' && !isTestSigningEnabled()) {
+    throw new HttpsError('failed-precondition', 'Testkontrakten kan kun hentes i det lokale testmiljø');
+  }
   if (typeof contract?.pdfStoragePath !== 'string') {
     throw new HttpsError('failed-precondition', 'PDF-filen er endnu ikke genereret');
   }
-  const file = getStorage().bucket().file(contract.pdfStoragePath);
+  const file = getContractsBucket().file(contract.pdfStoragePath);
+  if (isTestSigningEnabled()) {
+    const [metadata] = await file.getMetadata();
+    const token = metadata.metadata?.firebaseStorageDownloadTokens;
+    if (typeof token !== 'string' || !token) {
+      throw new HttpsError('failed-precondition', 'Test-PDF’ens downloadlink er ikke tilgængeligt');
+    }
+    const bucket = encodeURIComponent(file.bucket.name);
+    const object = encodeURIComponent(contract.pdfStoragePath);
+    const url = `http://${process.env.FIREBASE_STORAGE_EMULATOR_HOST}/v0/b/${bucket}/o/${object}?alt=media&token=${encodeURIComponent(token)}`;
+    res.json({ url });
+    return;
+  }
   const [url] = await file.getSignedUrl({
     action: 'read',
     expires: Date.now() + 10 * 60 * 1000,
@@ -710,29 +931,35 @@ const generateContractPdf = async (
   contract: FirebaseFirestore.DocumentData,
   signerName: string,
   signerEmail: string,
+  testOnly: boolean,
 ): Promise<Buffer> => {
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const signedAt = new Date(String(contract.signedAt ?? new Date().toISOString()));
+  pdf.setCreationDate(signedAt);
+  pdf.setModificationDate(signedAt);
   let page = pdf.addPage();
   const { width, height } = page.getSize();
   const margin = 48;
   let y = height - margin;
-  try {
-    const logoResponse = await fetch('https://tbfitness.dk/Tobias_Bastholm_Fitness_Logo.png');
-    if (logoResponse.ok) {
-      const logoBytes = Buffer.from(await logoResponse.arrayBuffer());
-      const logo = await pdf.embedPng(logoBytes);
-      const logoScale = Math.min(1, 180 / logo.width);
-      page.drawImage(logo, {
-        x: width - margin - logo.width * logoScale,
-        y: height - margin - logo.height * logoScale,
-        width: logo.width * logoScale,
-        height: logo.height * logoScale,
-      });
+  if (!testOnly) {
+    try {
+      const logoResponse = await fetch('https://tbfitness.dk/Tobias_Bastholm_Fitness_Logo.png');
+      if (logoResponse.ok) {
+        const logoBytes = Buffer.from(await logoResponse.arrayBuffer());
+        const logo = await pdf.embedPng(logoBytes);
+        const logoScale = Math.min(1, 180 / logo.width);
+        page.drawImage(logo, {
+          x: width - margin - logo.width * logoScale,
+          y: height - margin - logo.height * logoScale,
+          width: logo.width * logoScale,
+          height: logo.height * logoScale,
+        });
+      }
+    } catch {
+      // The contract remains valid without the optional logo.
     }
-  } catch {
-    // The contract remains valid without the optional logo.
   }
   const addText = (text: string, size = 10, isBold = false): void => {
     const selectedFont = isBold ? bold : font;
@@ -749,16 +976,37 @@ const generateContractPdf = async (
           page = pdf.addPage();
           y = height - margin;
         }
-        page.drawText(wrappedLine, { x: margin, y, size, font: selectedFont, color: rgb(0.1, 0.1, 0.1) });
+        let x = margin;
+        const segments = wrappedLine.split('☐');
+        segments.forEach((segment, index) => {
+          if (segment) {
+            page.drawText(segment, { x, y, size, font: selectedFont, color: rgb(0.1, 0.1, 0.1) });
+            x += selectedFont.widthOfTextAtSize(segment, size);
+          }
+          if (index < segments.length - 1) {
+            const boxSize = size * 0.8;
+            const gap = size * 0.15;
+            page.drawRectangle({
+              x: x + gap,
+              y: y + size * 0.1,
+              width: boxSize,
+              height: boxSize,
+              borderColor: rgb(0.1, 0.1, 0.1),
+              borderWidth: Math.max(0.5, size * 0.06),
+            });
+            x += boxSize + gap * 2;
+          }
+        });
         y -= size * 1.45;
       }
     }
   };
   addText('TBFitness', 20, true);
   addText('Forløbsaftale og samtykkeerklæring', 16, true);
+  if (testOnly) addText('TEST - IKKE JURIDISK GYLDIG', 12, true);
   addText(`Kontrakt-ID: ${contractId}`);
   addText(`Kontraktversion: ${CONTRACT_TEMPLATE.version}`);
-  addText(`Status: underskrevet - v${CONTRACT_TEMPLATE.version}`);
+  addText(`Status: ${testOnly ? 'testunderskrift' : 'underskrevet'} - v${CONTRACT_TEMPLATE.version}`);
   addText(`Underskriver: ${signerName}`);
   addText(`Bekræftet e-mail: ${signerEmail}`);
   addText(`Underskrevet: ${contract.signedAt ?? new Date().toISOString()}`);

@@ -3,7 +3,7 @@ import { UserProfile } from '@models/auth/interfaces';
 import { Booking, BookingAvailability, TimePeriod } from '@models/booking/interfaces';
 import { FirebaseService } from '@modules/firebase';
 import { ProgramPriceQuote } from '@models/booking/program-price';
-import { PendingCustomerProgram } from '@models/booking/customer-program';
+import { PendingCustomerProgram, TestHealthAssessmentOutcome, TestHealthConsentAssessment } from '@models/booking/customer-program';
 
 @Injectable({
   providedIn: 'root',
@@ -26,6 +26,40 @@ export class AdminFunctionsService {
 
   public async getPendingPrograms(): Promise<PendingCustomerProgram[]> {
     return this.firbaseService.httpGet('customerPrograms-getPendingPrograms');
+  }
+
+  public async assessTestHealthConsent(
+    trainingProgramId: string,
+    consentRevision: string,
+    outcome: TestHealthAssessmentOutcome,
+  ): Promise<TestHealthConsentAssessment> {
+    return this.firbaseService.httpPost('customerPrograms-assessTestHealthConsent', {
+      trainingProgramId, consentRevision, outcome,
+    });
+  }
+
+  public async reviewPendingProgramBooking(
+    trainingProgramId: string,
+    note: string,
+  ): Promise<Pick<PendingCustomerProgram, 'id' | 'bookingReviewRequired' | 'bookingReview'>> {
+    return this.firbaseService.httpPost('customerPrograms-reviewPendingProgramBooking', {
+      trainingProgramId, note,
+    });
+  }
+
+  public async replaceCancelledProgramBooking(
+    trainingProgramId: string,
+    bookingId: string,
+  ): Promise<{
+    id: string;
+    firstBookingId: string;
+    bookingReviewRequired: true;
+    bookingReview: PendingCustomerProgram['bookingReview'];
+    supersededContractId?: string;
+  }> {
+    return this.firbaseService.httpPost('customerPrograms-replaceCancelledProgramBooking', {
+      trainingProgramId, bookingId,
+    });
   }
 
   public async createPendingProgram(request: {

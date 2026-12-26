@@ -4,10 +4,12 @@ import { FirebaseService } from '@modules/firebase';
 export interface ContractSummary {
   id: string;
   customerId: string;
-  status: 'draft' | 'pending' | 'signed' | 'superseded' | 'cancelled' | 'awaiting_guardian';
+  status: 'draft' | 'test_signing' | 'test_signed' | 'pending' | 'signed' | 'superseded' | 'cancelled' | 'awaiting_guardian';
   templateVersion: string;
   acceptedDocumentText: string;
   sha256: string;
+  testSigningAvailable?: boolean;
+  testSigningAttempt?: { fullName: string; healthConsent: 'granted' | 'declined' };
   pdfStoragePath?: string;
   pdfSha256?: string;
   createdAt: string;
@@ -17,8 +19,9 @@ export interface ContractSummary {
 export interface ConsentSummary {
   id: string;
   type: 'health' | 'image_video' | 'guardian' | 'start_before_cooling_off';
-  status: 'granted' | 'revoked';
+  status: 'granted' | 'revoked' | 'test_granted' | 'test_declined' | 'test_revoked';
   grantedAt?: string;
+  decidedAt?: string;
   revokedAt?: string;
   details: Record<string, unknown>;
 }
@@ -52,8 +55,9 @@ export class ContractService {
     fullName: string;
     accepted: boolean;
     idempotencyKey: string;
-  }): Promise<{ id: string; status: 'signed'; pdfSha256: string }> {
-    return this.firebase.httpPost<typeof input, { id: string; status: 'signed'; pdfSha256: string }>(
+    consents: { health: 'granted' | 'declined' };
+  }): Promise<{ id: string; status: 'test_signed'; pdfSha256: string }> {
+    return this.firebase.httpPost<typeof input, { id: string; status: 'test_signed'; pdfSha256: string }>(
       'contracts-signContract',
       input,
     );
@@ -71,8 +75,8 @@ export class ContractService {
     );
   }
 
-  revokeConsent(consentId: string): Promise<{ id: string; status: 'revoked' }> {
-    return this.firebase.httpPost<{ consentId: string }, { id: string; status: 'revoked' }>(
+  revokeConsent(consentId: string): Promise<{ id: string; status: 'revoked' | 'test_revoked' }> {
+    return this.firebase.httpPost<{ consentId: string }, { id: string; status: 'revoked' | 'test_revoked' }>(
       'contracts-revokeConsent',
       { consentId },
     );
@@ -82,8 +86,8 @@ export class ContractService {
     return this.firebase.httpGet<ConsentSummary[]>('contracts-getMyConsents');
   }
 
-  getContractDownloadUrl(contractId: string): Promise<{ url: string; expiresAt: string }> {
-    return this.firebase.httpPost<{ contractId: string }, { url: string; expiresAt: string }>(
+  getContractDownloadUrl(contractId: string): Promise<{ url: string; expiresAt?: string }> {
+    return this.firebase.httpPost<{ contractId: string }, { url: string; expiresAt?: string }>(
       'contracts-getContractDownloadUrl',
       { contractId },
     );

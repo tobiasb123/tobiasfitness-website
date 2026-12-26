@@ -12,9 +12,9 @@ not ready for production.
 
 The emulator configuration uses the synthetic project `demo-tbfitness`, separate local Auth,
 Firestore and Storage, and local Functions. It starts with an empty database; data disappears
-when the emulators stop. Use fictitious accounts and data only. Test emails are **not sent**:
-they are saved in the emulator's `emulator-mail` Firestore collection, visible in the Emulator
-UI. The collection can contain message contents, so do not enter sensitive information.
+when the emulators stop. Use fictitious accounts and data only. Application test emails are
+**not sent**: they are saved in the emulator's `emulator-mail` Firestore collection, visible in
+the Emulator UI. The collection can contain message contents, so do not enter sensitive information.
 
 Install Java 21 and the Firebase CLI, and install the project dependencies. The startup script
 creates `functions\.secret.local` if it is missing, containing this dummy value (never add a
@@ -45,12 +45,42 @@ Stop each terminal with Ctrl+C. Changes to Functions require rebuilding and rest
 emulators. Do not use the Functions-only scripts for this workflow: the backend requires
 all three supporting emulators and the demo project.
 
+Firebase Auth verification emails are also not sent to an inbox. To find the local verification
+link generated when a fictitious account signs up, run this in another PowerShell terminal while
+the emulators are running:
+
+```powershell
+(Invoke-RestMethod 'http://127.0.0.1:9099/emulator/v1/projects/demo-tbfitness/oobCodes').oobCodes |
+  Where-Object { $_.requestType -eq 'VERIFY_EMAIL' } |
+  Format-List email, oobLink
+```
+
+Open the link corresponding to the test account and confirm the email address. These links only
+verify accounts in the local Auth emulator and should not be shared. After confirmation, return
+to the website and try signing again.
+
 With the emulators running, `npm run emulators:test` checks local mail, emulator isolation,
 booking with and without a description, and reservation ownership and concurrent conflicts.
 It also checks access to guardian invitations and the contract source snapshot.
+To run the pending-program booking, review and replacement integration tests, stop any other
+Firebase emulator session and run `npm run test:booking-program`. This command builds Functions
+and starts isolated Auth, Firestore and Storage emulators on ports 19099, 18080 and 19199, then shuts them down.
+It uses the `demo-tbfitness` project and fictitious data only; it does not connect to production.
 On a freshly started empty emulator only, `node functions\test\emulator-contract-draft.test.cjs`
 tests template immutability and disabled signing. It creates and removes the draft template;
 do not run it alongside other users or tests.
+The local `npm run emulators` workflow enables an explicitly marked adult test-signing path.
+It writes only `test_signing`/`test_signed` records to the local emulator project, archives PDFs
+in the Storage emulator, and never activates the customer program. Health-consent choices are
+recorded as test-only; image/video consent and guardian signing remain unavailable until their
+required disclosures and flows are implemented. Production signing remains blocked.
+If test PDF generation or storage fails, the customer can retry with the saved name and consent
+choice; the original test signature is reused. Reloading the contract displays the saved attempt.
+For a signed test contract, customer and admin program views show when test health consent was
+declined, revoked, or cannot be verified. After discussing the test case, an administrator can
+record whether the program can proceed without recording health information. Assessments are
+test-only, retain their history, do not change consent and never activate the program. Do not
+enter real health information or use the test outcome as a real safety determination.
 The Firestore emulator can close a transaction during concurrent schedule changes. The demo
 environment retries that specific error if it occurs in the transaction callback; commit failures
 and production transactions are never retried by this emulator-specific handling. A retry limit
@@ -103,8 +133,8 @@ booking and create a pending customer program. Its proposed price snapshot is st
 from exercise programs. The quote and booking can only be linked once; retrying the same
 request returns the existing program. No agreement is accepted, program activated, credit
 reserved or payment created by this step. Manual fee/payment management still uses exercise
-programs and remains a demo until it is migrated to signed customer programs. Later changes
-or cancellation of the linked first booking do not yet update the pending program.
+programs and remains a demo until it is migrated to signed customer programs. Changes or
+cancellation of the linked first booking leave the program pending and require admin review.
 Customers can view their own pending programs on the account page, with links to the first
 booking and any contract draft. This overview does not show individual draft prices; prices
 remain proposed and are not accepted agreements. It warns if the first booking is cancelled
@@ -117,6 +147,15 @@ monthly amounts, not client-supplied prices. It is visible to the customer in th
 it is not signed, accepted or active. Dates can be corrected by creating a replacement draft;
 the previous version remains visible as superseded. Dates are not automatically reconciled
 with the duration or later booking changes, and only unsigned drafts can be replaced.
+Cancelling or rescheduling the linked first booking marks the pending program for administrative
+review in the same transaction. The program is not automatically cancelled, but new or revised
+contract drafts are blocked until the booking change is resolved; customer and admin views show
+the review warning. An administrator can record a required note to mark the change reviewed;
+this does not reactivate the program or make a cancelled booking valid.
+For a cancelled first booking, an administrator can link a new confirmed booking for the same
+customer, service and program selection. Any existing unsigned contract draft is superseded and
+kept in the customer's contract history; the replacement booking still requires administrative
+review and a new draft. The proposed price and pending program status remain unchanged.
 After `npm --prefix functions run build`, run `npm run test:pricing` for the pricing unit tests.
 
 Contract v1.2 is a draft. Its 21 sections are transcribed from the source DOCX, including its

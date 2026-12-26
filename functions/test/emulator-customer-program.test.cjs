@@ -1,15 +1,21 @@
-const { test, after } = require('node:test');
+const { test, after, mock } = require('node:test');
 const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
 const path = require('node:path');
 const express = require('express');
 const { initializeApp, deleteApp } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');
 const { getFirestore } = require('firebase-admin/firestore');
+const { getStorage } = require('firebase-admin/storage');
 
+const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
+const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
+const storageHost = process.env.FIREBASE_STORAGE_EMULATOR_HOST;
 if (process.env.CUSTOMER_PROGRAM_TEST !== '1' ||
-    process.env.FIRESTORE_EMULATOR_HOST !== '127.0.0.1:18080' ||
-    process.env.FIREBASE_AUTH_EMULATOR_HOST !== '127.0.0.1:19099') {
-  throw new Error('Customer program tests require isolated emulators on ports 18080 and 19099.');
+    !/^127\.0\.0\.1:\d+$/.test(firestoreHost || '') ||
+    !/^127\.0\.0\.1:\d+$/.test(authHost || '') ||
+    !/^127\.0\.0\.1:\d+$/.test(storageHost || '')) {
+  throw new Error('Customer program tests require explicit opt-in and local Auth, Firestore and Storage emulators.');
 }
 process.env.GCLOUD_PROJECT = 'demo-tbfitness';
 const app = initializeApp({ projectId: 'demo-tbfitness' });
@@ -26,19 +32,27 @@ test('creates an idempotent pending program only for a matching quote and bookin
     .use('/create', handlers.createPendingProgram)
     .use('/list', handlers.getPendingPrograms)
     .use('/my-programs', handlers.getMyPendingPrograms)
+    .use('/review', handlers.reviewPendingProgramBooking)
+    .use('/replace', handlers.replaceCancelledProgramBooking)
+    .use('/assess-test-health', handlers.assessTestHealthConsent)
     .use('/contract', contracts.createProgramContractDraft)
     .use('/my-contracts', contracts.getMyContracts)
     .use('/sign', contracts.signContract)
+    .use('/my-consents', contracts.getMyConsents)
+    .use('/revoke-consent', contracts.revokeConsent)
+    .use('/download-contract', contracts.getContractDownloadUrl)
     .listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   const password = 'fictitious-test-password';
   async function createUser(admin) {
     const email = `program-${crypto.randomUUID()}@example.invalid`;
-    const user = await auth.createUser({ email, password });
-    await db.collection('users').doc(user.uid).create({ email, admin, firstName: 'Fiktiv', lastName: 'Test' });
+    const user = await auth.createUser({ email, password, emailVerified: true });
+    await db.collection('users').doc(user.uid).create({
+      email, admin, firstName: 'Fiktiv', lastName: 'Test', dateOfBirth: '1990-01-15',
+    });
     const response = await fetch(
-      'http://127.0.0.1:19099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-api-key',
+      `http://${authHost}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-api-key`,
       { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password, returnSecureToken: true }) },
     );
@@ -171,11 +185,46 @@ test('creates an idempotent pending program only for a matching quote and bookin
       headers: { Authorization: `Bearer ${other.token}` },
     });
     assert.equal((await otherContracts.json()).length, 0);
-    const sign = await fetch(`${base}/sign`, {
+    await db.collection('trainingPrograms').doc(first.id).update({
+      bookingReviewRequired: true,
+      bookingReview: { reason: 'first_booking_rescheduled', bookingId: booking.id, at: '2030-01-02T00:00:00.000Z' },
+    });
+    assert.notEqual((await createContract(admin.token, revisedInput)).status, 200);
+    const reviewedPrograms = await fetch(`${base}/my-programs`, {
+      headers: { Authorization: `Bearer ${customer.token}` },
+    });
+    const reviewedSummary = (await reviewedPrograms.json()).programs[0];
+    assert.equal(reviewedSummary.bookingReviewRequired, true);
+    assert.equal(reviewedSummary.bookingReviewReason, 'first_booking_rescheduled');
+    const reviewedAdminList = await fetch(`${base}/list`, {
+      headers: { Authorization: `Bearer ${admin.token}` },
+    });
+    const reviewedAdminProgram = (await reviewedAdminList.json()).find((item) => item.id === first.id);
+    assert.equal(reviewedAdminProgram.bookingReviewRequired, true);
+    const reviewBooking = (token, body) => fetch(`${base}/review`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    });
+    const reviewInput = { trainingProgramId: first.id, note: 'Kontrolleret ombooking med kunden' };
+    assert.equal((await reviewBooking(customer.token, reviewInput)).status, 403);
+    assert.equal((await reviewBooking(admin.token, { ...reviewInput, note: ' ' })).status, 400);
+    const reviewResponse = await reviewBooking(admin.token, reviewInput);
+    assert.equal(reviewResponse.status, 200, JSON.stringify(await reviewResponse.json()));
+    const resolvedDraftResponse = await createContract(admin.token, {
+      ...revisedInput, replacesContractId: revised.id, endDate: '2030-04-02',
+    });
+    const resolvedDraft = await resolvedDraftResponse.json();
+    assert.equal(resolvedDraftResponse.status, 200, JSON.stringify(resolvedDraft));
+    const reviewedProgramData = (await db.collection('trainingPrograms').doc(first.id).get()).data();
+    assert.equal(reviewedProgramData.bookingReviewRequired, false);
+    assert.equal(reviewedProgramData.bookingReview.reviewedBy, admin.uid);
+    assert.equal(reviewedProgramData.bookingReview.reviewNote, reviewInput.note);
+    assert.equal(reviewedProgramData.bookingReviewHistory.at(-1).status, 'reviewed');
+    const supersededSign = await fetch(`${base}/sign`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${customer.token}` },
       body: JSON.stringify({ contractId: draft.id, accepted: true }),
     });
-    assert.notEqual(sign.status, 200);
+    assert.notEqual(supersededSign.status, 200);
     assert.equal((await db.collection('trainingPrograms').doc(first.id).get()).data().status, 'pending');
     assert.equal((await db.collection('payments').get()).size, 0);
     assert.equal((await db.collection('contractSignatures').get()).size, 0);
@@ -189,7 +238,7 @@ test('creates an idempotent pending program only for a matching quote and bookin
     assert.equal(myPrograms.customerId, customer.uid);
     assert.deepEqual(myPrograms.programs, [{
       id: first.id, serviceName: 'Testtræning', months: 3, sessionsPerWeek: 2,
-      sessions: 24, firstBookingId: booking.id, firstBookingStatus: 'confirmed', contractId: revised.id,
+      sessions: 24, firstBookingId: booking.id, firstBookingStatus: 'confirmed', contractId: resolvedDraft.id,
     }]);
     assert.deepEqual((await (await getMyPrograms(other.token)).json()).programs, []);
     assert.deepEqual((await (await getMyPrograms(admin.token)).json()).programs, []);
@@ -219,7 +268,7 @@ test('creates an idempotent pending program only for a matching quote and bookin
     assert.deepEqual((await (await getMyPrograms(other.token)).json()).programs, []);
     await db.collection('trainingPrograms').doc(first.id).update({ contractId: 'does-not-exist' });
     assert.notEqual((await getMyPrograms(customer.token)).status, 200);
-    await db.collection('trainingPrograms').doc(first.id).update({ contractId: revised.id });
+    await db.collection('trainingPrograms').doc(first.id).update({ contractId: resolvedDraft.id });
     assert.notEqual((await post(admin.token, otherBooking.id)).status, 200);
     const anotherQuote = db.collection('programPriceQuotes').doc();
     await anotherQuote.create({ ...calculateProgramPrice(3, 2, 1250), customerId: customer.uid, status: 'draft' });
@@ -245,7 +294,7 @@ test('creates an idempotent pending program only for a matching quote and bookin
     assert.equal(legacyProgram.priceSnapshot.totalPriceOre, 600000);
     assert.equal(legacyProgram.priceSnapshot.sessionsPerWeek, 2);
 
-    const firestoreUrl = `http://127.0.0.1:18080/v1/projects/demo-tbfitness/databases/(default)/documents/trainingPrograms/${first.id}`;
+    const firestoreUrl = `http://${firestoreHost}/v1/projects/demo-tbfitness/databases/(default)/documents/trainingPrograms/${first.id}`;
     const requestDocument = (token, method = 'GET') => fetch(firestoreUrl, {
       method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       ...(method === 'PATCH' ? { body: JSON.stringify({ fields: { status: { stringValue: 'active' } } }) } : {}),
@@ -255,6 +304,372 @@ test('creates an idempotent pending program only for a matching quote and bookin
     assert.equal((await requestDocument(other.token)).status, 403);
     assert.equal((await requestDocument(customer.token, 'PATCH')).status, 403);
     assert.equal((await requestDocument(admin.token, 'PATCH')).status, 403);
+
+    const replacementProgram = db.collection('trainingPrograms').doc();
+    const cancelledBooking = db.collection('bookings').doc();
+    const replacementBooking = db.collection('bookings').doc();
+    const oldContract = db.collection('contracts').doc();
+    const replacementSelection = { months: 3, sessionsPerWeek: 2 };
+    await replacementProgram.create({
+      customerId: customer.uid, kind: 'quote-draft-v1', status: 'pending', priceStatus: 'proposed',
+      serviceId: service.id, serviceName: 'Testtræning', firstBookingId: cancelledBooking.id,
+      quoteId: 'replacement-quote', priceSnapshot: first.priceSnapshot, contractId: oldContract.id,
+      bookingReviewRequired: true,
+      bookingReview: {
+        reason: 'first_booking_cancelled', bookingId: cancelledBooking.id, at: '2030-01-02T00:00:00.000Z',
+      },
+    });
+    await cancelledBooking.create({
+      uid: customer.uid, status: 'cancelled', trainingProgramId: replacementProgram.id,
+    });
+    await replacementBooking.create({
+      uid: customer.uid, status: 'confirmed', service: 'Testtræning', serviceId: service.id,
+      programSelection: replacementSelection,
+    });
+    await oldContract.create({
+      customerId: customer.uid, trainingProgramId: replacementProgram.id,
+      bookingId: cancelledBooking.id, status: 'draft',
+    });
+    const replaceBooking = (token, bookingId) => fetch(`${base}/replace`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ trainingProgramId: replacementProgram.id, bookingId }),
+    });
+    assert.equal((await replaceBooking(customer.token, replacementBooking.id)).status, 403);
+    await replacementBooking.update({ programSelection: { months: 6, sessionsPerWeek: 2 } });
+    assert.equal((await replaceBooking(admin.token, replacementBooking.id)).status, 400);
+    assert.equal((await replacementProgram.get()).data().firstBookingId, cancelledBooking.id);
+    assert.equal((await oldContract.get()).data().status, 'draft');
+    await replacementBooking.update({ programSelection: replacementSelection });
+    const replacementResponse = await replaceBooking(admin.token, replacementBooking.id);
+    const replacementResult = await replacementResponse.json();
+    assert.equal(replacementResponse.status, 200, JSON.stringify(replacementResult));
+    assert.equal(replacementResult.firstBookingId, replacementBooking.id);
+    assert.equal(replacementResult.bookingReviewRequired, true);
+    assert.equal(replacementResult.supersededContractId, oldContract.id);
+    assert.equal((await oldContract.get()).data().status, 'superseded');
+    assert.equal((await oldContract.get()).data().supersededReason, 'first_booking_replaced');
+    assert.equal((await cancelledBooking.get()).data().trainingProgramId, replacementProgram.id);
+    assert.equal((await replacementBooking.get()).data().trainingProgramId, replacementProgram.id);
+    const updatedReplacementProgram = (await replacementProgram.get()).data();
+    assert.equal(updatedReplacementProgram.firstBookingId, replacementBooking.id);
+    assert.equal(updatedReplacementProgram.contractId, undefined);
+    assert.equal(updatedReplacementProgram.bookingReviewRequired, true);
+    assert.equal(updatedReplacementProgram.bookingReview.reason, 'first_booking_replaced');
+    assert.equal(updatedReplacementProgram.bookingReviewHistory[0].status, 'replacement_linked');
+    const reviewedReplacement = await reviewBooking(admin.token, {
+      trainingProgramId: replacementProgram.id, note: 'Ny booking og ydelse kontrolleret',
+    });
+    assert.equal(reviewedReplacement.status, 200, JSON.stringify(await reviewedReplacement.json()));
+    const newContract = await createContract(admin.token, {
+      trainingProgramId: replacementProgram.id, startDate: '2030-01-01', endDate: '2030-03-31',
+    });
+    const newContractBody = await newContract.json();
+    assert.equal(newContract.status, 200, JSON.stringify(newContractBody));
+    assert.equal(
+      (await db.collection('contracts').doc(newContractBody.id).get()).data().bookingId,
+      replacementBooking.id,
+    );
+    const customerContracts = await fetch(`${base}/my-contracts`, {
+      headers: { Authorization: `Bearer ${customer.token}` },
+    });
+    const customerContractHistory = await customerContracts.json();
+    assert.equal(customerContracts.status, 200);
+    assert.equal(
+      customerContractHistory.find((contract) => contract.id === oldContract.id).status,
+      'superseded',
+    );
+    const sign = (token, input) => fetch(`${base}/sign`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(input),
+    });
+    const signatureInput = {
+      contractId: newContractBody.id,
+      fullName: 'Ændret Test',
+      accepted: true,
+      idempotencyKey: 'replacement-signature-test',
+      consents: { health: 'declined' },
+    };
+    const signingList = await fetch(`${base}/my-contracts`, {
+      headers: { Authorization: `Bearer ${customer.token}` },
+    });
+    assert.equal((await signingList.json()).find((contract) => contract.id === newContractBody.id)
+      .testSigningAvailable, true);
+    const signingFlag = process.env.CONTRACT_TEST_SIGNING;
+    delete process.env.CONTRACT_TEST_SIGNING;
+    assert.equal((await sign(customer.token, signatureInput)).status, 400);
+    process.env.CONTRACT_TEST_SIGNING = signingFlag;
+    await db.collection('users').doc(customer.uid).update({ dateOfBirth: '2010-01-15' });
+    assert.equal((await sign(customer.token, signatureInput)).status, 400);
+    await db.collection('users').doc(customer.uid).update({ dateOfBirth: '1990-01-15' });
+    await auth.updateUser(customer.uid, { emailVerified: false });
+    assert.equal((await sign(customer.token, signatureInput)).status, 400);
+    await auth.updateUser(customer.uid, { emailVerified: true });
+    assert.equal((await sign(customer.token, { ...signatureInput, accepted: false })).status, 400);
+    assert.equal((await sign(customer.token, { ...signatureInput, consents: {} })).status, 400);
+
+    await db.collection('users').doc(customer.uid).update({ firstName: 'Fiktiv' });
+    const declinedSignature = {
+      ...signatureInput,
+      contractId: resolvedDraft.id,
+      fullName: 'Fiktiv Test',
+      idempotencyKey: 'declined-signature-test',
+      consents: { health: 'declined' },
+    };
+    const filePrototype = Object.getPrototypeOf(
+      getStorage(app).bucket('demo-tbfitness.appspot.com').file('test-failure'),
+    );
+    const saveFailure = mock.method(filePrototype, 'save', async () => {
+      throw new Error('Simulated test-only Storage failure');
+    });
+    try {
+      const failedResponse = await sign(customer.token, declinedSignature);
+      assert.equal(failedResponse.status, 500);
+      assert.match((await failedResponse.json()).message, /Testunderskriften er gemt/);
+    } finally {
+      saveFailure.mock.restore();
+    }
+    const pendingContractRef = db.collection('contracts').doc(resolvedDraft.id);
+    const pendingSignatureRef = db.collection('contractSignatures').doc(`${resolvedDraft.id}-test-customer`);
+    const pendingContract = (await pendingContractRef.get()).data();
+    const pendingSignature = (await pendingSignatureRef.get()).data();
+    assert.equal(pendingContract.status, 'test_signing');
+    assert.equal(pendingSignature.status, 'test_pending_pdf');
+    assert.equal((await db.collection('consents').doc(`${resolvedDraft.id}-test-health`).get()).exists, false);
+    const pendingProgramResponse = await getMyPrograms(customer.token);
+    assert.equal(pendingProgramResponse.status, 200);
+    const pendingProgram = (await pendingProgramResponse.json()).programs.find((item) => item.id === first.id);
+    assert.equal(pendingProgram.testContractStatus, 'test_signing');
+    assert.equal(pendingProgram.testHealthConsentStatus, undefined);
+    const resumeList = await fetch(`${base}/my-contracts`, {
+      headers: { Authorization: `Bearer ${customer.token}` },
+    });
+    const resumeContract = (await resumeList.json()).find((item) => item.id === resolvedDraft.id);
+    assert.deepEqual(resumeContract.testSigningAttempt, { fullName: 'Fiktiv Test', healthConsent: 'declined' });
+    assert.equal((await sign(customer.token, {
+      ...declinedSignature, consents: { health: 'granted' },
+    })).status, 400);
+    await pendingContractRef.update({ acceptedDocumentText: `${pendingContract.acceptedDocumentText}\nÆndret` });
+    assert.equal((await sign(customer.token, declinedSignature)).status, 400);
+    assert.equal((await pendingSignatureRef.get()).data().status, 'test_pending_pdf');
+    await pendingContractRef.update({ acceptedDocumentText: pendingContract.acceptedDocumentText });
+    const originalSave = filePrototype.save;
+    const changedDuringSave = mock.method(filePrototype, 'save', async function (...args) {
+      const result = await originalSave.apply(this, args);
+      await pendingContractRef.update({ acceptedDocumentText: `${pendingContract.acceptedDocumentText}\nÆndret` });
+      return result;
+    });
+    try {
+      assert.equal((await sign(customer.token, declinedSignature)).status, 400);
+    } finally {
+      changedDuringSave.mock.restore();
+    }
+    assert.equal((await pendingSignatureRef.get()).data().status, 'test_pending_pdf');
+    assert.equal((await db.collection('consents').doc(`${resolvedDraft.id}-test-health`).get()).exists, false);
+    await pendingContractRef.update({ acceptedDocumentText: pendingContract.acceptedDocumentText });
+    const declinedResponse = await sign(customer.token, declinedSignature);
+    assert.equal(declinedResponse.status, 200, await declinedResponse.text());
+    const completedSignature = (await pendingSignatureRef.get()).data();
+    assert.equal(completedSignature.signedAt, pendingSignature.signedAt);
+    assert.equal(completedSignature.documentSha256, pendingSignature.documentSha256);
+    assert.deepEqual(completedSignature.history.map((item) => item.type), [
+      'test_signing_started', 'test_pdf_archived',
+    ]);
+    assert.equal(
+      (await db.collection('consents').doc(`${resolvedDraft.id}-test-health`).get()).data().status,
+      'test_declined',
+    );
+    const declinedProgramsResponse = await getMyPrograms(customer.token);
+    assert.equal(declinedProgramsResponse.status, 200);
+    const declinedProgram = (await declinedProgramsResponse.json()).programs.find((item) => item.id === first.id);
+    assert.equal(declinedProgram.testContractStatus, 'test_signed');
+    assert.equal(declinedProgram.testHealthConsentStatus, 'test_declined');
+    const declinedAdminList = await fetch(`${base}/list`, { headers: { Authorization: `Bearer ${admin.token}` } });
+    const declinedAdminProgram = (await declinedAdminList.json()).find((item) => item.id === first.id);
+    assert.equal(declinedAdminProgram.testHealthConsentStatus, 'test_declined');
+    assert.match(declinedAdminProgram.testHealthConsentRevision, /^\d+:\d+$/);
+    assert.equal(declinedProgram.testHealthConsentRevision, undefined);
+    const assess = (token, input) => fetch(`${base}/assess-test-health`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(input),
+    });
+    const assessmentInput = {
+      trainingProgramId: first.id,
+      consentRevision: declinedAdminProgram.testHealthConsentRevision,
+      outcome: 'can_proceed',
+    };
+    assert.equal((await assess(customer.token, assessmentInput)).status, 403);
+    assert.equal((await assess(other.token, assessmentInput)).status, 403);
+    assert.equal((await assess(admin.token, { ...assessmentInput, outcome: 'invalid' })).status, 400);
+    assert.equal((await assess(admin.token, { ...assessmentInput, note: 'not allowed' })).status, 400);
+    const assessmentResponse = await assess(admin.token, assessmentInput);
+    assert.equal(assessmentResponse.status, 200);
+    const assessmentResult = await assessmentResponse.json();
+    assert.equal(assessmentResult.outcome, 'can_proceed');
+    assert.equal((await assess(admin.token, assessmentInput)).status, 400);
+    const assessedConsent = (await db.collection('consents').doc(`${resolvedDraft.id}-test-health`).get()).data();
+    assert.equal(assessedConsent.status, 'test_declined');
+    assert.equal(assessedConsent.testAssessment.assessedBy, admin.uid);
+    assert.equal(assessedConsent.testAssessment.consentStatus, 'test_declined');
+    assert.equal(assessedConsent.testAssessment.consentDecisionAt, assessedConsent.decidedAt);
+    assert.equal(assessedConsent.testAssessmentHistory.length, 1);
+    assert.equal((await db.collection('trainingPrograms').doc(first.id).get()).data().status, 'pending');
+    const assessedCustomer = (await (await getMyPrograms(customer.token)).json()).programs
+      .find((item) => item.id === first.id);
+    assert.deepEqual(assessedCustomer.testHealthConsentAssessment, assessmentResult);
+    assert.equal(assessedCustomer.testHealthConsentRevision, undefined);
+    const assessedAdmin = (await (await fetch(`${base}/list`, {
+      headers: { Authorization: `Bearer ${admin.token}` },
+    })).json()).find((item) => item.id === first.id);
+    assert.deepEqual(assessedAdmin.testHealthConsentAssessment, assessmentResult);
+    assert.notEqual(assessedAdmin.testHealthConsentRevision, assessmentInput.consentRevision);
+    const correction = await assess(admin.token, {
+      ...assessmentInput, consentRevision: assessedAdmin.testHealthConsentRevision, outcome: 'cannot_proceed',
+    });
+    assert.equal(correction.status, 200);
+    assert.equal((await correction.json()).outcome, 'cannot_proceed');
+    const correctedConsent = (await db.collection('consents').doc(`${resolvedDraft.id}-test-health`).get()).data();
+    assert.deepEqual(correctedConsent.testAssessmentHistory.map((item) => item.outcome), [
+      'can_proceed', 'cannot_proceed',
+    ]);
+    assert.notEqual(correctedConsent.testAssessmentHistory[0].id, correctedConsent.testAssessmentHistory[1].id);
+    assert.equal(correctedConsent.status, 'test_declined');
+    assert.equal((await getMyPrograms(other.token)).status, 200);
+    assert.deepEqual((await (await getMyPrograms(other.token)).json()).programs, []);
+    const declinedConsentRef = db.collection('consents').doc(`${resolvedDraft.id}-test-health`);
+    await declinedConsentRef.update({ decidedAt: '2031-01-01T00:00:00.000Z' });
+    const changedDecision = (await (await getMyPrograms(customer.token)).json()).programs
+      .find((item) => item.id === first.id);
+    assert.equal(changedDecision.testHealthConsentAssessment, undefined);
+    await declinedConsentRef.update({ decidedAt: assessedConsent.decidedAt });
+    await declinedConsentRef.update({ customerId: other.uid });
+    const inconsistentResponse = await getMyPrograms(customer.token);
+    assert.equal(inconsistentResponse.status, 200);
+    assert.equal((await inconsistentResponse.json()).programs.find((item) => item.id === first.id)
+      .testHealthConsentStatus, 'unavailable');
+    await declinedConsentRef.update({ customerId: customer.uid });
+    delete process.env.CONTRACT_TEST_SIGNING;
+    try {
+      assert.equal((await getMyPrograms(customer.token)).status, 400);
+      assert.equal((await assess(admin.token, {
+        ...assessmentInput, consentRevision: assessedAdmin.testHealthConsentRevision,
+      })).status, 400);
+      const noTestList = await fetch(`${base}/list`, { headers: { Authorization: `Bearer ${admin.token}` } });
+      assert.equal((await noTestList.json()).find((item) => item.id === first.id).testHealthConsentStatus, undefined);
+    } finally {
+      process.env.CONTRACT_TEST_SIGNING = signingFlag;
+    }
+
+    await db.collection('users').doc(customer.uid).update({ firstName: 'Ændret' });
+    signatureInput.consents.health = 'granted';
+    const signedResponses = await Promise.all([
+      sign(customer.token, signatureInput),
+      sign(customer.token, signatureInput),
+    ]);
+    const signedResults = await Promise.all(signedResponses.map((response) => response.json()));
+    assert.deepEqual(
+      signedResponses.map((response) => response.status),
+      [200, 200],
+      JSON.stringify(signedResults),
+    );
+    assert.equal(signedResults[0].status, 'test_signed');
+    assert.equal(signedResults[0].id, signedResults[1].id);
+    assert.equal(signedResults[0].pdfSha256, signedResults[1].pdfSha256);
+    const signedContract = (await db.collection('contracts').doc(newContractBody.id).get()).data();
+    assert.equal(signedContract.status, 'test_signed');
+    assert.equal(signedContract.testOnly, true);
+    assert.equal(signedContract.trainingProgramId, replacementProgram.id);
+    assert.equal((await replacementProgram.get()).data().status, 'pending');
+    const signature = (await db.collection('contractSignatures')
+      .doc(`${newContractBody.id}-test-customer`).get()).data();
+    assert.equal(signature.status, 'test_signed');
+    assert.equal(signature.signerUid, customer.uid);
+    assert.equal(signature.bookingId, replacementBooking.id);
+    assert.equal(signature.trainingProgramId, replacementProgram.id);
+    assert.equal(signature.templateVersion, '1.2');
+    assert.equal(signature.fullName, 'Ændret Test');
+    assert.equal(signature.verifiedEmail, (await auth.getUser(customer.uid)).email);
+    assert.equal(signature.authenticationMethod, 'firebase-email-password-test');
+    assert.equal(signature.testOnly, true);
+    assert.equal(signature.documentSha256, signedContract.sha256);
+    assert.equal(signature.acceptedDocumentText, signedContract.acceptedDocumentText);
+    assert.ok(signature.history.some((item) => item.type === 'test_pdf_archived'));
+    assert.equal((await db.collection('contractSignatures').get()).size, 2);
+    const healthConsent = await db.collection('consents').doc(`${newContractBody.id}-test-health`).get();
+    assert.equal(healthConsent.data().testOnly, true);
+    assert.equal(healthConsent.data().status, 'test_granted');
+    assert.equal(healthConsent.data().history.length, 1);
+    const grantedPrograms = (await (await getMyPrograms(customer.token)).json()).programs;
+    assert.equal(grantedPrograms.find((item) => item.id === replacementProgram.id).testHealthConsentStatus, 'test_granted');
+    assert.equal((await assess(admin.token, {
+      trainingProgramId: replacementProgram.id,
+      consentRevision: assessedAdmin.testHealthConsentRevision,
+      outcome: 'cannot_proceed',
+    })).status, 400);
+    const [pdfBytes] = await getStorage(app).bucket('demo-tbfitness.appspot.com')
+      .file(signedContract.pdfStoragePath).download();
+    assert.equal(pdfBytes.subarray(0, 5).toString(), '%PDF-');
+    assert.equal(createHash('sha256').update(pdfBytes).digest('hex'), signedContract.pdfSha256);
+    const downloadResponse = await fetch(`${base}/download-contract`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${customer.token}` },
+      body: JSON.stringify({ contractId: newContractBody.id }),
+    });
+    const downloadResult = await downloadResponse.json();
+    assert.equal(downloadResponse.status, 200, JSON.stringify(downloadResult));
+    const downloadedPdf = await fetch(downloadResult.url);
+    assert.equal(downloadedPdf.status, 200);
+    assert.equal(
+      createHash('sha256').update(Buffer.from(await downloadedPdf.arrayBuffer())).digest('hex'),
+      signedContract.pdfSha256,
+    );
+    const deniedDownload = await fetch(`${base}/download-contract`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${other.token}` },
+      body: JSON.stringify({ contractId: newContractBody.id }),
+    });
+    assert.equal(deniedDownload.status, 403);
+    const deniedRevoke = await fetch(`${base}/revoke-consent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${other.token}` },
+      body: JSON.stringify({ consentId: healthConsent.id }),
+    });
+    assert.equal(deniedRevoke.status, 403);
+    const revokeConsent = await fetch(`${base}/revoke-consent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${customer.token}` },
+      body: JSON.stringify({ consentId: healthConsent.id }),
+    });
+    assert.equal(revokeConsent.status, 200);
+    assert.equal((await revokeConsent.json()).status, 'test_revoked');
+    const savedConsents = await fetch(`${base}/my-consents`, {
+      headers: { Authorization: `Bearer ${customer.token}` },
+    });
+    assert.equal(
+      (await savedConsents.json()).find((consent) => consent.id === healthConsent.id).status,
+      'test_revoked',
+    );
+    assert.equal((await healthConsent.ref.get()).data().history.length, 2);
+    const revokedPrograms = (await (await getMyPrograms(customer.token)).json()).programs;
+    assert.equal(revokedPrograms.find((item) => item.id === replacementProgram.id).testHealthConsentStatus, 'test_revoked');
+    const revokedAdminList = await fetch(`${base}/list`, { headers: { Authorization: `Bearer ${admin.token}` } });
+    const revokedAdminProgram = (await revokedAdminList.json()).find((item) => item.id === replacementProgram.id);
+    assert.equal(revokedAdminProgram.testHealthConsentStatus, 'test_revoked');
+    const revokedAssessment = await assess(admin.token, {
+      trainingProgramId: replacementProgram.id,
+      consentRevision: revokedAdminProgram.testHealthConsentRevision,
+      outcome: 'cannot_proceed',
+    });
+    assert.equal(revokedAssessment.status, 200);
+    const revokedAssessmentResult = await revokedAssessment.json();
+    assert.equal(revokedAssessmentResult.outcome, 'cannot_proceed');
+    const revokedRecord = (await healthConsent.ref.get()).data();
+    assert.equal(revokedRecord.status, 'test_revoked');
+    assert.equal(revokedRecord.testAssessment.consentStatus, 'test_revoked');
+    assert.equal(revokedRecord.testAssessmentHistory.length, 1);
+    const finalPrograms = (await (await getMyPrograms(customer.token)).json()).programs;
+    assert.deepEqual(finalPrograms.find((item) => item.id === replacementProgram.id)
+      .testHealthConsentAssessment, revokedAssessmentResult);
+    assert.equal((await replacementProgram.get()).data().status, 'pending');
   } finally {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }

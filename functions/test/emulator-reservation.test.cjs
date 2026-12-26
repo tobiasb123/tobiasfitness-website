@@ -296,16 +296,34 @@ async function main() {
     assert.equal(preview.body.bookingDate, originalBooking.date);
     assert.deepEqual(preview.body.bookingTimePeriod, originalBooking.timePeriod);
     const earlyBooking = firestore.collection('bookings').doc();
-    await earlyBooking.create({ ...originalBooking, date: slots[2].date });
+    const cancelledProgram = firestore.collection('trainingPrograms').doc();
+    await cancelledProgram.create({
+      customerId: winner.uid, firstBookingId: earlyBooking.id, kind: 'quote-draft-v1',
+      status: 'pending', priceStatus: 'proposed',
+    });
+    await earlyBooking.create({
+      ...originalBooking, date: slots[2].date, trainingProgramId: cancelledProgram.id,
+    });
     const cancelled = await post('booking-cancelBooking', winner, {
       bookingId: earlyBooking.id, confirmed: true,
     });
     assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
     assert.equal(cancelled.body.feeOre, 0);
     assert.equal((await earlyBooking.get()).data().status, 'cancelled');
+    const cancelledReview = (await cancelledProgram.get()).data();
+    assert.equal(cancelledReview.bookingReviewRequired, true);
+    assert.equal(cancelledReview.bookingReview.reason, 'first_booking_cancelled');
+    assert.equal(cancelledReview.bookingReview.bookingId, earlyBooking.id);
+    assert.equal(cancelledReview.bookingReviewHistory.length, 1);
     const confirmedBooking = firestore.collection('bookings').doc();
+    const rescheduledProgram = firestore.collection('trainingPrograms').doc();
+    await rescheduledProgram.create({
+      customerId: winner.uid, firstBookingId: confirmedBooking.id, kind: 'quote-draft-v1',
+      status: 'pending', priceStatus: 'proposed',
+    });
     await confirmedBooking.create({
       ...originalBooking, email: 'outdated@example.invalid', service: '<script>Test & service</script>',
+      trainingProgramId: rescheduledProgram.id,
     });
     const existingMail = await firestore.collection('emulator-mail').where('to', '==', winner.email).get();
     const confirmedChange = {
@@ -318,6 +336,11 @@ async function main() {
     const changedData = (await confirmedBooking.get()).data();
     assert.equal(changedData.date, slots[2].date);
     assert.equal(changedData.rescheduleHistory.length, 1);
+    const rescheduledReview = (await rescheduledProgram.get()).data();
+    assert.equal(rescheduledReview.bookingReviewRequired, true);
+    assert.equal(rescheduledReview.bookingReview.reason, 'first_booking_rescheduled');
+    assert.equal(rescheduledReview.bookingReview.bookingId, confirmedBooking.id);
+    assert.equal(rescheduledReview.bookingReviewHistory.length, 1);
     const messages = await firestore.collection('emulator-mail').where('to', '==', winner.email).get();
     const newMessages = messages.docs.filter((doc) => !existingMail.docs.some((old) => old.id === doc.id));
     assert.equal(newMessages.length, 1);
@@ -461,6 +484,8 @@ async function main() {
       }
       await firestore.collection('users').doc(client.uid).delete();
       await getAuth().deleteUser(client.uid);
+      const programs = await firestore.collection('trainingPrograms').where('customerId', '==', client.uid).get();
+      await Promise.all(programs.docs.map((doc) => doc.ref.delete()));
     }
     const messages = await firestore.collection('emulator-mail').get();
     await Promise.all(messages.docs.filter((doc) =>

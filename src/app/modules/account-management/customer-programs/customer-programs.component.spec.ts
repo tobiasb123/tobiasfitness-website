@@ -5,12 +5,62 @@ import { vi } from 'vitest';
 import { CustomerProgramsComponent } from './customer-programs.component';
 
 describe('CustomerProgramsComponent', () => {
+  it('explains that a test-signed program with revoked consent needs a separate assessment', async () => {
+    const httpGet = vi.fn().mockResolvedValue({
+      customerId: 'customer',
+      programs: [{
+        id: 'program', serviceName: 'Personlig træning', months: 3, sessionsPerWeek: 2,
+        sessions: 24, firstBookingId: 'booking', firstBookingStatus: 'confirmed', contractId: 'contract',
+        testContractStatus: 'test_signed', testHealthConsentStatus: 'test_revoked',
+      }],
+    });
+    await TestBed.configureTestingModule({
+      imports: [CustomerProgramsComponent],
+      providers: [provideRouter([]), { provide: FirebaseService, useValue: { httpGet } }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(CustomerProgramsComponent);
+    fixture.componentRef.setInput('customerId', 'customer');
+    fixture.detectChanges();
+    await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('særskilt vurdering');
+    expect(fixture.nativeElement.textContent).toContain('aktiverer ikke forløbet');
+    expect(fixture.nativeElement.textContent).toContain('Se testaftale');
+    fixture.destroy();
+  });
+
+  it('shows a recorded test assessment without suggesting the program is active', async () => {
+    const httpGet = vi.fn().mockResolvedValue({
+      customerId: 'customer',
+      programs: [{
+        id: 'program', serviceName: 'Personlig træning', months: 3, sessionsPerWeek: 2,
+        sessions: 24, firstBookingId: 'booking', firstBookingStatus: 'confirmed', contractId: 'contract',
+        testContractStatus: 'test_signed', testHealthConsentStatus: 'test_revoked',
+        testHealthConsentAssessment: { outcome: 'cannot_proceed', assessedAt: '2030-01-01T00:00:00.000Z' },
+      }],
+    });
+    await TestBed.configureTestingModule({
+      imports: [CustomerProgramsComponent],
+      providers: [provideRouter([]), { provide: FirebaseService, useValue: { httpGet } }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(CustomerProgramsComponent);
+    fixture.componentRef.setInput('customerId', 'customer');
+    fixture.detectChanges();
+    await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('kan ikke gennemføres');
+    expect(fixture.nativeElement.textContent).toContain('Forløbet er ikke aktiveret');
+    expect(fixture.nativeElement.textContent).not.toContain('vurdering i testmiljøet afventer');
+    fixture.destroy();
+  });
+
   it('shows pending programs and links to the current draft without showing a price', async () => {
     const httpGet = vi.fn().mockResolvedValue({
       customerId: 'customer',
       programs: [{
         id: 'program', serviceName: 'Personlig træning', months: 3, sessionsPerWeek: 2,
-        sessions: 24, firstBookingId: 'booking', firstBookingStatus: 'cancelled', contractId: 'contract',
+        sessions: 24, firstBookingId: 'booking', firstBookingStatus: 'cancelled',
+        bookingReviewRequired: true, bookingReviewReason: 'first_booking_cancelled', contractId: 'contract',
       }],
     });
     await TestBed.configureTestingModule({
@@ -26,6 +76,7 @@ describe('CustomerProgramsComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('Personlig træning');
     expect(fixture.nativeElement.textContent).toContain('Prisen er ikke accepteret');
     expect(fixture.nativeElement.textContent).toContain('Den første booking er aflyst');
+    expect(fixture.nativeElement.textContent).toContain('afventer administrativ gennemgang');
     expect(fixture.nativeElement.textContent).not.toContain('kr.');
     const links = fixture.nativeElement.querySelectorAll('article a') as NodeListOf<HTMLAnchorElement>;
     expect(links[0].getAttribute('href')).toBe('/profile/bookings/booking');

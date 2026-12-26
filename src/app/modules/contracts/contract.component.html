@@ -26,7 +26,7 @@
           @for (item of contractsList(); track item.id) {
             <li>
               <button type="button" [attr.aria-pressed]="selectedContract()?.id === item.id"
-                (click)="selectedContract.set(item)">
+                (click)="selectContract(item)">
                 Version {{ item.templateVersion }} · {{ item.status === 'superseded' ? 'erstattet' : item.status }} · {{ item.id }}
               </button>
             </li>
@@ -45,11 +45,67 @@
         <pre class="contract-text">{{ contract.acceptedDocumentText }}</pre>
 
         @if (contract.status === 'draft') {
-          <p role="status">Underskrift og nye samtykker er ikke tilgængelige endnu.</p>
+          @if (contract.testSigningAvailable) {
+            <p class="draft-note" role="note">TESTMILJØ: Testunderskriften er ikke juridisk gyldig. Den aktiverer ikke forløbet og må ikke bruges til en rigtig aftale.</p>
+            <form [formGroup]="testSigningForm" (ngSubmit)="signTestContract(contract)" class="test-signing-form">
+              <label for="test-signature-name">Fulde navn</label>
+              <input id="test-signature-name" autocomplete="name" formControlName="fullName" required />
+              <fieldset>
+                <legend>Særskilt testvalg om helbredsoplysninger</legend>
+                <label>
+                  <input type="radio" formControlName="healthConsent" value="granted" />
+                  Jeg giver udtrykkeligt samtykke til behandling af helbredsoplysninger som beskrevet i kladden.
+                </label>
+                <label>
+                  <input type="radio" formControlName="healthConsent" value="declined" />
+                  Jeg giver ikke dette samtykke.
+                </label>
+              </fieldset>
+              <p role="note">Der anmodes ikke om samtykke til billeder eller videoer i denne testfase; konkrete materialer, formål, platforme og periode er ikke konfigureret.</p>
+              <label>
+                <input type="checkbox" formControlName="accepted" />
+                Jeg har læst kladden og accepterer den til testformål.
+              </label>
+              <button type="submit" [disabled]="pending() || testSigningForm.invalid">
+                Gem testunderskrift
+              </button>
+            </form>
+          } @else {
+            <p role="status">Underskrift og nye samtykker er ikke tilgængelige her. Aftalen afventer juridisk godkendelse.</p>
+          }
           <button type="button" [disabled]="pending()" (click)="printDraft()">Udskriv / gem kladde som PDF</button>
           <p>Vælg "Gem som PDF" i browserens udskriftsdialog. Kladden er ikke underskrevet.</p>
+        } @else if (contract.status === 'test_signing') {
+          <p class="draft-note" role="status">TESTMILJØ: Underskriftsforsøget er gemt; PDF-arkivet afventer færdiggørelse.</p>
+          @if (contract.testSigningAvailable) {
+            <form [formGroup]="testSigningForm" (ngSubmit)="signTestContract(contract)" class="test-signing-form">
+              <label for="test-signature-retry-name">Fulde navn</label>
+              <input id="test-signature-retry-name" autocomplete="name" formControlName="fullName" required />
+              <fieldset>
+                <legend>Særskilt testvalg om helbredsoplysninger</legend>
+                <label>
+                  <input type="radio" formControlName="healthConsent" value="granted" />
+                  Jeg giver udtrykkeligt samtykke til behandling af helbredsoplysninger som beskrevet i kladden.
+                </label>
+                <label>
+                  <input type="radio" formControlName="healthConsent" value="declined" />
+                  Jeg giver ikke dette samtykke.
+                </label>
+              </fieldset>
+              <label>
+                <input type="checkbox" formControlName="accepted" />
+                Jeg har læst kladden og accepterer den til testformål.
+              </label>
+              <button type="submit" [disabled]="pending() || testSigningForm.invalid">
+                Prøv at færdiggøre testarkivet
+              </button>
+            </form>
+          }
         } @else if (contract.status === 'signed') {
           <button type="button" [disabled]="pending()" (click)="downloadContract()">Download kontrakt</button>
+        } @else if (contract.status === 'test_signed') {
+          <p class="draft-note" role="note">TESTMILJØ: Denne testunderskrift er ikke juridisk gyldig, og forløbet er ikke aktiveret.</p>
+          <button type="button" [disabled]="pending()" (click)="downloadContract()">Download test-PDF</button>
         }
       } @else {
         <p>Der findes endnu ingen kontrakt.</p>
@@ -62,7 +118,10 @@
         <article>
           <strong>{{ consent.type }}</strong>
           <span>{{ consent.status }}</span>
-          @if (consent.status === 'granted') {
+          @if (consent.type === 'health' && (consent.status === 'test_declined' || consent.status === 'test_revoked')) {
+            <p>TEST: Kontakt TBFitness om en særskilt vurdering af forløbet uden registrering af helbredsoplysninger. Testforløbet er ikke aktiveret.</p>
+          }
+          @if (consent.status === 'granted' || consent.status === 'test_granted') {
             <button type="button" [disabled]="pending()" (click)="revokeConsent(consent)">
               Tilbagekald samtykke
             </button>

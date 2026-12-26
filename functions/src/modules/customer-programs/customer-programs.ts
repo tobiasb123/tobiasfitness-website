@@ -1,11 +1,14 @@
-import { getFirestore } from 'firebase-admin/firestore';
+import { randomUUID } from 'crypto';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';
 import {
   CustomerPendingProgramSummary, CustomerProgramPriceSnapshot, PendingCustomerProgram,
+  TestContractStatus, TestHealthConsentAssessment, TestHealthConsentStatus,
 } from '../../../../models/booking/customer-program';
 import { isSpecialMeetingService } from '../../../../models/booking/booking-service';
 import { isValidProgramSelection } from '../../../../models/booking/program-price';
 import { createAdminEndpoint, createAuthEndpoint } from '../../shared/http';
+import { isTestSigningEnabled } from '../contracts/test-signing';
 
 const firestore = getFirestore();
 const programs = firestore.collection('trainingPrograms');
@@ -15,6 +18,52 @@ const services = firestore.collection('services');
 
 const readId = (value: unknown): string =>
   typeof value === 'string' && value.trim() && !value.includes('/') ? value.trim() : '';
+
+function documentRevision(snapshot: FirebaseFirestore.DocumentSnapshot): string | undefined {
+  const updated = snapshot.updateTime;
+  return updated ? `${updated.seconds}:${updated.nanoseconds}` : undefined;
+}
+
+async function testContractDetails(
+  contract: FirebaseFirestore.DocumentData,
+  contractId: string,
+  customerId: string,
+  includeRevision = false,
+): Promise<{
+  testContractStatus: TestContractStatus;
+  testHealthConsentStatus?: TestHealthConsentStatus;
+  testHealthConsentRevision?: string;
+  testHealthConsentAssessment?: TestHealthConsentAssessment;
+} | null> {
+  if (!isTestSigningEnabled() || contract.testOnly !== true ||
+      (contract.status !== 'test_signing' && contract.status !== 'test_signed')) return null;
+  const testContractStatus: TestContractStatus = contract.status;
+  if (testContractStatus === 'test_signing') return { testContractStatus };
+  const snapshot = await firestore.collection('consents').doc(`${contractId}-test-health`).get();
+  const consent = snapshot.data();
+  const testHealthConsentStatus: TestHealthConsentStatus =
+    consent?.customerId === customerId && consent.contractId === contractId &&
+    consent.type === 'health' && consent.testOnly === true &&
+    (consent.status === 'test_granted' || consent.status === 'test_declined' || consent.status === 'test_revoked')
+      ? consent.status : 'unavailable';
+  const assessment = consent?.testAssessment;
+  const consentDecisionAt = testHealthConsentStatus === 'test_revoked' ? consent?.revokedAt : consent?.decidedAt;
+  const validAssessment = (testHealthConsentStatus === 'test_declined' || testHealthConsentStatus === 'test_revoked') &&
+    assessment?.consentStatus === testHealthConsentStatus &&
+    typeof consentDecisionAt === 'string' && assessment.consentDecisionAt === consentDecisionAt &&
+    (assessment.outcome === 'can_proceed' || assessment.outcome === 'cannot_proceed') &&
+    typeof assessment.assessedAt === 'string' && typeof assessment.assessedBy === 'string';
+  const revision = includeRevision && (testHealthConsentStatus === 'test_declined' ||
+    testHealthConsentStatus === 'test_revoked') ? documentRevision(snapshot) : undefined;
+  return {
+    testContractStatus,
+    testHealthConsentStatus,
+    ...(revision ? { testHealthConsentRevision: revision } : {}),
+    ...(validAssessment ? { testHealthConsentAssessment: {
+      outcome: assessment.outcome, assessedAt: assessment.assessedAt,
+    } } : {}),
+  };
+}
 
 function linkedBookingStatus(
   booking: FirebaseFirestore.DocumentData | undefined,
@@ -153,11 +202,14 @@ export const getPendingPrograms = createAdminEndpoint(async (_req, res) => {
       const contractId = readId(program.contractId);
       if (!contractId) return result;
       const contract = (await firestore.collection('contracts').doc(contractId).get()).data();
-      if (contract?.status !== 'draft' || contract.trainingProgramId !== doc.id ||
-          contract.customerId !== program.customerId || contract.bookingId !== program.firstBookingId ||
-          typeof contract.startDate !== 'string' || typeof contract.endDate !== 'string') {
+      if (!contract || contract.trainingProgramId !== doc.id ||
+          contract.customerId !== program.customerId || contract.bookingId !== program.firstBookingId) {
         return result;
       }
+      const testDetails = await testContractDetails(contract, contractId, program.customerId, true);
+      if (testDetails) return { ...result, ...testDetails };
+      if (contract.status !== 'draft' ||
+          typeof contract.startDate !== 'string' || typeof contract.endDate !== 'string') return result;
       return {
         ...result,
         contractDraft: { startDate: contract.startDate, endDate: contract.endDate },
@@ -193,11 +245,16 @@ export const getMyPendingPrograms = createAuthEndpoint(async (_req, res, user) =
       }
       const firstBookingStatus = booking.status === 'confirmed' || booking.status === 'cancelled'
         ? booking.status : 'other';
+      let testDetails: Awaited<ReturnType<typeof testContractDetails>> = null;
       if (contractId) {
         const contract = (await firestore.collection('contracts').doc(contractId).get()).data();
-        if (!contract || contract.status !== 'draft' || contract.customerId !== user.uid ||
+        if (!contract || contract.customerId !== user.uid ||
             contract.trainingProgramId !== doc.id || contract.bookingId !== firstBookingId) {
           throw new HttpsError('failed-precondition', 'Et af dine forløbs kontraktkladder er ugyldig');
+        }
+        testDetails = await testContractDetails(contract, contractId, user.uid);
+        if (contract.status !== 'draft' && !testDetails) {
+          throw new HttpsError('failed-precondition', 'Et af dine forløbs kontrakter er ugyldig');
         }
       }
       return {
@@ -208,8 +265,225 @@ export const getMyPendingPrograms = createAuthEndpoint(async (_req, res, user) =
         sessions: price.sessions,
         firstBookingId,
         firstBookingStatus,
+        ...(program.bookingReviewRequired === true ? {
+          bookingReviewRequired: true,
+          ...(program.bookingReview?.reason === 'first_booking_cancelled' ||
+            program.bookingReview?.reason === 'first_booking_rescheduled' ||
+            program.bookingReview?.reason === 'first_booking_replaced'
+            ? { bookingReviewReason: program.bookingReview.reason } : {}),
+        } : {}),
         ...(contractId ? { contractId } : {}),
+        ...(testDetails ?? {}),
       };
     }));
   res.json({ customerId: user.uid, programs: result });
+});
+
+export const assessTestHealthConsent = createAdminEndpoint(async (req, res, user) => {
+  if (!isTestSigningEnabled()) {
+    throw new HttpsError('failed-precondition', 'Testvurdering er kun tilgængelig i det lokale testmiljø');
+  }
+  const body = req.body as { trainingProgramId?: unknown; consentRevision?: unknown; outcome?: unknown };
+  const programId = readId(body?.trainingProgramId);
+  const revision = typeof body?.consentRevision === 'string' ? body.consentRevision : '';
+  const outcome = body?.outcome;
+  if (!body || typeof body !== 'object' || Array.isArray(body) ||
+      Object.keys(body).some((key) => !['trainingProgramId', 'consentRevision', 'outcome'].includes(key)) ||
+      !programId || !/^\d+:\d+$/.test(revision) ||
+      (outcome !== 'can_proceed' && outcome !== 'cannot_proceed')) {
+    throw new HttpsError('invalid-argument', 'Vælg et forløb og et gyldigt testudfald');
+  }
+  const result = await firestore.runTransaction(async (transaction) => {
+    const program = (await transaction.get(programs.doc(programId))).data();
+    const contractId = readId(program?.contractId);
+    if (!program || program.kind !== 'quote-draft-v1' || program.status !== 'pending' ||
+        program.priceStatus !== 'proposed' || !readId(program.customerId) || !contractId) {
+      throw new HttpsError('failed-precondition', 'Det afventende testforløb kunne ikke bekræftes');
+    }
+    const contractRef = firestore.collection('contracts').doc(contractId);
+    const consentRef = firestore.collection('consents').doc(`${contractId}-test-health`);
+    const [contractSnapshot, consentSnapshot] = await Promise.all([
+      transaction.get(contractRef), transaction.get(consentRef),
+    ]);
+    const contract = contractSnapshot.data();
+    const consent = consentSnapshot.data();
+    if (!contract || contract.status !== 'test_signed' || contract.testOnly !== true ||
+        contract.customerId !== program.customerId || contract.trainingProgramId !== programId ||
+        contract.bookingId !== program.firstBookingId ||
+        !consent || consent.customerId !== program.customerId || consent.contractId !== contractId ||
+        consent.type !== 'health' || consent.testOnly !== true ||
+        (consent.status !== 'test_declined' && consent.status !== 'test_revoked')) {
+      throw new HttpsError('failed-precondition', 'Testaftalen eller helbredssamtykket er ikke gyldigt til vurdering');
+    }
+    if (documentRevision(consentSnapshot) !== revision) {
+      throw new HttpsError('failed-precondition', 'Samtykket eller vurderingen er ændret. Opdatér forløbene og prøv igen.');
+    }
+    const consentDecisionAt = consent.status === 'test_revoked' ? consent.revokedAt : consent.decidedAt;
+    if (typeof consentDecisionAt !== 'string' || !consentDecisionAt) {
+      throw new HttpsError('failed-precondition', 'Tidspunktet for testsamtykket kunne ikke bekræftes');
+    }
+    const assessedAt = new Date().toISOString();
+    const assessment = {
+      id: randomUUID(), outcome, consentStatus: consent.status, consentDecisionAt, assessedAt, assessedBy: user.uid,
+    };
+    transaction.update(consentRef, {
+      testAssessment: assessment,
+      testAssessmentHistory: FieldValue.arrayUnion(assessment),
+      updatedAt: assessedAt,
+    });
+    return { outcome, assessedAt };
+  });
+  res.json(result);
+});
+
+export const reviewPendingProgramBooking = createAdminEndpoint(async (req, res, user) => {
+  const body = req.body as { trainingProgramId?: unknown; note?: unknown };
+  const programId = readId(body?.trainingProgramId);
+  const note = typeof body?.note === 'string' ? body.note.trim() : '';
+  if (!programId || !note || note.length > 500) {
+    throw new HttpsError('invalid-argument', 'Forløb og et notat på højst 500 tegn er påkrævet');
+  }
+
+  const programRef = programs.doc(programId);
+  const result = await firestore.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(programRef);
+    const program = snapshot.data();
+    const review = program?.bookingReview;
+    if (!program || program.kind !== 'quote-draft-v1' || program.status !== 'pending' ||
+        program.priceStatus !== 'proposed' || program.bookingReviewRequired !== true ||
+        !['first_booking_cancelled', 'first_booking_rescheduled', 'first_booking_replaced']
+          .includes(String(review?.reason)) ||
+        review.bookingId !== program.firstBookingId) {
+      throw new HttpsError('failed-precondition', 'Forløbet har ingen gyldig bookingændring at gennemgå');
+    }
+
+    const bookingSnapshot = await transaction.get(bookings.doc(program.firstBookingId));
+    const booking = bookingSnapshot.data();
+    if (!booking || booking.uid !== program.customerId || booking.trainingProgramId !== programId) {
+      throw new HttpsError('failed-precondition', 'Den tilknyttede booking kunne ikke bekræftes');
+    }
+
+    const reviewedAt = new Date().toISOString();
+    const bookingReview = { ...review, reviewedAt, reviewedBy: user.uid, reviewNote: note };
+    transaction.update(programRef, {
+      bookingReviewRequired: false,
+      bookingReview,
+      bookingReviewHistory: FieldValue.arrayUnion({
+        status: 'reviewed', bookingId: program.firstBookingId, at: reviewedAt, by: user.uid, note,
+      }),
+      updatedAt: reviewedAt,
+    });
+    return { id: programId, bookingReviewRequired: false, bookingReview };
+  });
+  res.json(result);
+});
+
+export const replaceCancelledProgramBooking = createAdminEndpoint(async (req, res, user) => {
+  const body = req.body as { trainingProgramId?: unknown; bookingId?: unknown };
+  const programId = readId(body?.trainingProgramId);
+  const replacementBookingId = readId(body?.bookingId);
+  if (!programId || !replacementBookingId) {
+    throw new HttpsError('invalid-argument', 'Vælg et afventende forløb og en bekræftet booking');
+  }
+
+  const programRef = programs.doc(programId);
+  const replacementBookingRef = bookings.doc(replacementBookingId);
+  const result = await firestore.runTransaction(async (transaction) => {
+    const programSnapshot = await transaction.get(programRef);
+    const program = programSnapshot.data();
+    if (!program || program.kind !== 'quote-draft-v1' || program.status !== 'pending' ||
+        program.priceStatus !== 'proposed' ||
+        program.bookingReview?.reason !== 'first_booking_cancelled' ||
+        program.bookingReview.bookingId !== program.firstBookingId ||
+        typeof program.customerId !== 'string' || typeof program.firstBookingId !== 'string' ||
+        typeof program.serviceId !== 'string' || !program.serviceId ||
+        !program.priceSnapshot || !isValidProgramSelection(
+          program.priceSnapshot.months, program.priceSnapshot.sessionsPerWeek,
+        )) {
+      throw new HttpsError('failed-precondition', 'Forløbet har ikke en aflyst første booking, der kan erstattes');
+    }
+
+    const oldBookingRef = bookings.doc(program.firstBookingId);
+    const [oldBookingSnapshot, replacementBookingSnapshot] = await Promise.all([
+      transaction.get(oldBookingRef),
+      transaction.get(replacementBookingRef),
+    ]);
+    const oldBooking = oldBookingSnapshot.data();
+    const replacementBooking = replacementBookingSnapshot.data();
+    if (!oldBooking || oldBooking.uid !== program.customerId ||
+        oldBooking.trainingProgramId !== programId || oldBooking.status !== 'cancelled') {
+      throw new HttpsError('failed-precondition', 'Den nuværende første booking er ikke aflyst eller tilknyttet korrekt');
+    }
+    if (!replacementBooking || replacementBookingId === program.firstBookingId ||
+        replacementBooking.uid !== program.customerId || replacementBooking.status !== 'confirmed' ||
+        replacementBooking.trainingProgramId || replacementBooking.serviceId !== program.serviceId ||
+        replacementBooking.programSelection?.months !== program.priceSnapshot.months ||
+        replacementBooking.programSelection?.sessionsPerWeek !== program.priceSnapshot.sessionsPerWeek) {
+      throw new HttpsError('failed-precondition', 'Den nye booking skal være bekræftet og passe til kunden og forløbet');
+    }
+
+    const serviceSnapshot = await transaction.get(services.doc(program.serviceId));
+    const service = serviceSnapshot.data();
+    const serviceName = typeof service?.title === 'string' ? service.title : '';
+    if (!serviceSnapshot.exists || !service || service.active === false || !serviceName ||
+        (replacementBooking.service !== serviceName &&
+          replacementBooking.service !== `${serviceName} - ${service.time}`)) {
+      throw new HttpsError('failed-precondition', 'Den nye booking bruger ikke forløbets aktive ydelse');
+    }
+
+    let contractRef: FirebaseFirestore.DocumentReference | undefined;
+    if (program.contractId !== undefined) {
+      const contractId = readId(program.contractId);
+      if (!contractId) throw new HttpsError('failed-precondition', 'Forløbets kontraktkladde er ugyldig');
+      contractRef = firestore.collection('contracts').doc(contractId);
+      const contract = (await transaction.get(contractRef)).data();
+      if (!contract || contract.status !== 'draft' || contract.customerId !== program.customerId ||
+          contract.trainingProgramId !== programId || contract.bookingId !== program.firstBookingId) {
+        throw new HttpsError('failed-precondition', 'Den eksisterende kontraktkladde kan ikke erstattes');
+      }
+    }
+
+    const now = new Date().toISOString();
+    const bookingReview = {
+      reason: 'first_booking_replaced' as const,
+      bookingId: replacementBookingId,
+      replacedBookingId: program.firstBookingId,
+      replacementBookingId,
+      at: now,
+    };
+    if (contractRef) {
+      transaction.update(contractRef, {
+        status: 'superseded',
+        supersededReason: 'first_booking_replaced',
+        updatedAt: now,
+      });
+    }
+    transaction.update(oldBookingRef, {
+      programHistory: FieldValue.arrayUnion({ type: 'replaced_as_first_booking', trainingProgramId: programId, at: now }),
+      updatedAt: now,
+    });
+    transaction.update(replacementBookingRef, { trainingProgramId: programId, updatedAt: now });
+    transaction.update(programRef, {
+      firstBookingId: replacementBookingId,
+      ...(contractRef ? { contractId: FieldValue.delete() } : {}),
+      bookingReviewRequired: true,
+      bookingReview,
+      bookingReviewHistory: FieldValue.arrayUnion({
+        status: 'replacement_linked',
+        replacedBookingId: program.firstBookingId,
+        replacementBookingId,
+        at: now,
+        by: user.uid,
+      }),
+      updatedAt: now,
+    });
+    return {
+      id: programId,
+      firstBookingId: replacementBookingId,
+      bookingReviewRequired: true,
+      bookingReview,
+      ...(contractRef ? { supersededContractId: contractRef.id } : {}),
+    };
+  });
+  res.json(result);
 });
