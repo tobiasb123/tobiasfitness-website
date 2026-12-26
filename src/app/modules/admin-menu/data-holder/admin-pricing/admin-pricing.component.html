@@ -62,6 +62,7 @@
       <p>Afventer aftale og aktivering. Ingen betaling er oprettet.</p>
       @switch (program.linkedBookingStatus) {
         @case ('confirmed') { <p>Første booking: Bekræftet</p> }
+        @case ('awaiting_guardian') { <p>Første booking: Afventer værge.</p> }
         @case ('cancelled') { <p>Første booking: Aflyst. Kontakt kunden om forløbet; det ændres ikke automatisk.</p> }
         @case ('other') { <p>Første booking er ikke bekræftet. Kontrollér bookingen, før aftalen fortsætter.</p> }
         @default { <p>Første booking kunne ikke bekræftes. Kontrollér tilknytningen, før aftalen fortsætter.</p> }
@@ -78,6 +79,10 @@
         <p>TEST: Underskriften er gemt, men test-PDF'en afventer færdiggørelse.</p>
       } @else if (program.testContractStatus === 'test_signed') {
         <p>TEST: Aftalen er testunderskrevet og ikke juridisk gyldig. Forløbet er ikke aktiveret.</p>
+      } @else if (program.testContractStatus === 'test_awaiting_guardian') {
+        <p>TEST: Aftalen afventer værgens testunderskrift.</p>
+      } @else if (program.testContractStatus === 'test_guardian_signed') {
+        <p>TEST: Værgens testunderskrift er gemt. Bookingen og forløbet er fortsat afventende.</p>
       }
       @if (program.testHealthConsentStatus === 'test_declined' || program.testHealthConsentStatus === 'test_revoked') {
         <p role="status">TEST: Helbredssamtykke er afvist eller tilbagekaldt. Kontakt kunden, og vurder særskilt, om forløbet kan gennemføres forsvarligt uden registrering af helbredsoplysninger.</p>
@@ -144,14 +149,14 @@
     <select id="contract-program" [formControl]="contractProgramId" (change)="onContractProgramChange()" required>
       <option value="">Vælg forløb</option>
       @for (program of programs(); track program.id) {
-        <option [value]="program.id" [disabled]="program.linkedBookingStatus !== 'confirmed' || program.bookingReviewRequired || (!!program.contractId && !program.contractDraft)">{{ customerName(program.customerId) }} · {{ program.serviceName }} · {{ program.priceSnapshot.months }} måned(er){{ program.contractId ? ' · har kladde' : '' }}{{ program.linkedBookingStatus !== 'confirmed' ? ' · booking kræver kontrol' : '' }}{{ program.bookingReviewRequired ? ' · administrativ gennemgang kræves' : '' }}</option>
+        <option [value]="program.id" [disabled]="!canDraftContract(program)">{{ customerName(program.customerId) }} · {{ program.serviceName }} · {{ program.priceSnapshot.months }} måned(er){{ program.contractId ? ' · har kladde' : '' }}{{ program.bookingReviewRequired ? ' · administrativ gennemgang kræves' : '' }}</option>
       }
     </select>
     <label for="contract-start">Startdato</label>
     <input id="contract-start" type="date" [formControl]="contractStart" required />
     <label for="contract-end">Slutdato</label>
     <input id="contract-end" type="date" [formControl]="contractEnd" required />
-    <button type="submit" [disabled]="saving() || loading() || !loaded() || (selectedContractProgram() && (selectedContractProgram()?.linkedBookingStatus !== 'confirmed' || selectedContractProgram()?.bookingReviewRequired))">
+    <button type="submit" [disabled]="saving() || loading() || !loaded() || !canDraftContract(selectedContractProgram())">
       {{ selectedContractProgram()?.contractId ? 'Gem rettet kontraktkladde' : 'Opret kontraktkladde' }}
     </button>
   </form>

@@ -22,10 +22,11 @@ export interface PendingCustomerProgram {
   contractId?: string;
   contractDraft?: { startDate: string; endDate: string };
   testContractStatus?: TestContractStatus;
+  testGuardianPending?: boolean;
   testHealthConsentStatus?: TestHealthConsentStatus;
   testHealthConsentRevision?: string;
   testHealthConsentAssessment?: TestHealthConsentAssessment;
-  linkedBookingStatus?: 'confirmed' | 'cancelled' | 'other' | 'unavailable';
+  linkedBookingStatus?: 'confirmed' | 'awaiting_guardian' | 'cancelled' | 'other' | 'unavailable';
   bookingReviewRequired?: boolean;
   bookingReview?: PendingProgramBookingReview;
   priceSnapshot: CustomerProgramPriceSnapshot;
@@ -37,7 +38,7 @@ export interface PendingCustomerProgram {
   updatedAt: string;
 }
 
-export type TestContractStatus = 'test_signing' | 'test_signed';
+export type TestContractStatus = 'test_signing' | 'test_signed' | 'test_awaiting_guardian' | 'test_guardian_signed';
 export type TestHealthConsentStatus = 'test_granted' | 'test_declined' | 'test_revoked' | 'unavailable';
 export type TestHealthAssessmentOutcome = 'can_proceed' | 'cannot_proceed';
 export interface TestHealthConsentAssessment {
@@ -66,7 +67,7 @@ export interface CustomerPendingProgramSummary {
   sessionsPerWeek: number;
   sessions: number;
   firstBookingId: string;
-  firstBookingStatus: 'confirmed' | 'cancelled' | 'other';
+  firstBookingStatus: 'confirmed' | 'awaiting_guardian' | 'cancelled' | 'other';
   bookingReviewRequired?: boolean;
   bookingReviewReason?: PendingProgramBookingReviewReason;
   contractId?: string;

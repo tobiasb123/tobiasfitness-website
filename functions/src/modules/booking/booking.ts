@@ -37,6 +37,7 @@ import { createCalendarFeed } from './common/calendar-feed.common';
 import { calendarBookingMail } from './common/calendar-booking-mail.common';
 import { assertFeeFreeChange } from './common/booking-fee.common';
 import { markPendingProgramBookingReview } from '../customer-programs/common/pending-program-booking-review';
+import { isMinor, isTestSigningEnabled } from '../contracts/test-signing';
 import moment = require('moment-timezone');
 
 const firestore = getFirestore();
@@ -271,6 +272,8 @@ export const newBooking = createAuthEndpoint(async (req, res, user) => {
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
+  delete bookingData.testGuardianPending;
+  delete bookingData.testGuardianContractId;
   delete bookingData.priceEstimate;
   if (programSelection !== undefined) {
     const serviceId = typeof data.serviceId === 'string' ? data.serviceId.trim() : '';
@@ -296,6 +299,10 @@ export const newBooking = createAuthEndpoint(async (req, res, user) => {
       sessionsPerWeek: estimate.sessionsPerWeek,
     };
     bookingData.priceEstimate = estimate;
+    if (isTestSigningEnabled() && isMinor(userProfile.dateOfBirth)) {
+      bookingData.status = 'awaiting_guardian';
+      bookingData.testGuardianPending = true;
+    }
   }
   if (isSpecialMeeting) {
     bookingData.serviceDescription = serviceDescription;
@@ -329,15 +336,15 @@ export const newBooking = createAuthEndpoint(async (req, res, user) => {
   try {
     await sendMail(
         bookingData.email,
-        'Bekræftelse af Booking',
+        bookingData.status === 'awaiting_guardian' ? 'TEST: Booking afventer værge' : 'Bekræftelse af Booking',
         `<div style="font-family: Arial, sans-serif; background-color: #f5f7fb; padding: 24px;">
           <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);">
             <div style="background-color: #0f172a; padding: 24px 32px; color: #ffffff;">
-              <h2 style="margin: 0 0 8px; font-size: 24px;">Booking bekræftet</h2>
+              <h2 style="margin: 0 0 8px; font-size: 24px;">${bookingData.status === 'awaiting_guardian' ? 'TEST: Booking afventer værge' : 'Booking bekræftet'}</h2>
               <p style="margin: 0; font-size: 15px; color: #cbd5e1;">Hej ${escapeMailText(bookingData.firstName)} ${escapeMailText(bookingData.lastName)}</p>
             </div>
             <div style="padding: 32px; color: #1f2937;">
-              <p style="margin: 0 0 16px; font-size: 16px;">Din booking er nu oprettet og er klar til at blive fulgt op.</p>
+              <p style="margin: 0 0 16px; font-size: 16px;">${bookingData.status === 'awaiting_guardian' ? 'Dette er en lokal test. Bookingen er ikke endeligt bekræftet.' : 'Din booking er nu oprettet og er klar til at blive fulgt op.'}</p>
               <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid #2563eb; border-radius: 8px; padding: 16px 20px; margin-bottom: 20px;">
                 <p style="margin: 0 0 8px; font-size: 15px;"><strong>Navn:</strong> ${escapeMailText(bookingData.firstName)} ${escapeMailText(bookingData.lastName)}</p>
                 <p style="margin: 0 0 8px; font-size: 15px;"><strong>Dato:</strong> ${bookingDate}</p>

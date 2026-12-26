@@ -7,6 +7,7 @@ const { initializeApp, deleteApp } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');
 const { getFirestore } = require('firebase-admin/firestore');
 const { getStorage } = require('firebase-admin/storage');
+const { PDFDocument, PDFArray, PDFRawStream, decodePDFRawStream } = require('pdf-lib');
 
 const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
@@ -26,6 +27,24 @@ if (!path.isAbsolute(build)) throw new Error('BOOKING_TEST_BUILD must be an abso
 const { calculateProgramPrice } = require(path.join(build, 'models/booking/program-price'));
 const handlers = require(path.join(build, 'functions/src/modules/customer-programs/customer-programs'));
 const contracts = require(path.join(build, 'functions/src/modules/contracts/contracts'));
+
+async function extractPdfText(bytes) {
+  const pdf = await PDFDocument.load(bytes);
+  const lines = [];
+  for (const page of pdf.getPages()) {
+    const contents = page.node.Contents();
+    const refs = contents instanceof PDFArray ? contents.asArray() : [contents];
+    for (const ref of refs) {
+      const stream = pdf.context.lookup(ref);
+      assert.ok(stream instanceof PDFRawStream);
+      const data = Buffer.from(decodePDFRawStream(stream).decode()).toString('latin1');
+      for (const match of data.matchAll(/<([0-9A-Fa-f]+)>\s*Tj/g)) {
+        lines.push(Buffer.from(match[1], 'hex').toString('latin1'));
+      }
+    }
+  }
+  return lines.join('\n');
+}
 
 test('creates an idempotent pending program only for a matching quote and booking', async () => {
   const server = express().use(express.json())
@@ -466,6 +485,21 @@ test('creates an idempotent pending program only for a matching quote and bookin
     assert.equal((await pendingSignatureRef.get()).data().status, 'test_pending_pdf');
     assert.equal((await db.collection('consents').doc(`${resolvedDraft.id}-test-health`).get()).exists, false);
     await pendingContractRef.update({ acceptedDocumentText: pendingContract.acceptedDocumentText });
+    const changedConsentDuringSave = mock.method(filePrototype, 'save', async function (...args) {
+      try {
+        return await originalSave.apply(this, args);
+      } finally {
+        await pendingSignatureRef.update({ consentChoices: { health: 'granted' } });
+      }
+    });
+    try {
+      assert.equal((await sign(customer.token, declinedSignature)).status, 400);
+    } finally {
+      changedConsentDuringSave.mock.restore();
+    }
+    assert.equal((await pendingSignatureRef.get()).data().status, 'test_pending_pdf');
+    assert.equal((await db.collection('consents').doc(`${resolvedDraft.id}-test-health`).get()).exists, false);
+    await pendingSignatureRef.update({ consentChoices: pendingSignature.consentChoices });
     const declinedResponse = await sign(customer.token, declinedSignature);
     assert.equal(declinedResponse.status, 200, await declinedResponse.text());
     const completedSignature = (await pendingSignatureRef.get()).data();
@@ -478,6 +512,15 @@ test('creates an idempotent pending program only for a matching quote and bookin
       (await db.collection('consents').doc(`${resolvedDraft.id}-test-health`).get()).data().status,
       'test_declined',
     );
+    const declinedContract = (await pendingContractRef.get()).data();
+    const [declinedPdfBytes] = await getStorage(app).bucket('demo-tbfitness.appspot.com')
+      .file(declinedContract.pdfStoragePath).download();
+    const declinedPdfText = await extractPdfText(declinedPdfBytes);
+    assert.ok(declinedPdfText.includes('TEST - IKKE JURIDISK GYLDIG'));
+    assert.ok(declinedPdfText.includes('Helbredssamtykke: Afslået'));
+    assert.ok(declinedPdfText.includes('Billede- og videosamtykke: Ikke indhentet'));
+    assert.ok(!declinedPdfText.includes('Helbredssamtykke: Givet'));
+    assert.equal(createHash('sha256').update(declinedPdfBytes).digest('hex'), declinedContract.pdfSha256);
     const declinedProgramsResponse = await getMyPrograms(customer.token);
     assert.equal(declinedProgramsResponse.status, 200);
     const declinedProgram = (await declinedProgramsResponse.json()).programs.find((item) => item.id === first.id);
@@ -561,10 +604,55 @@ test('creates an idempotent pending program only for a matching quote and bookin
 
     await db.collection('users').doc(customer.uid).update({ firstName: 'Ændret' });
     signatureInput.consents.health = 'granted';
-    const signedResponses = await Promise.all([
-      sign(customer.token, signatureInput),
-      sign(customer.token, signatureInput),
-    ]);
+    const uploads = [];
+    let releaseUploads;
+    let releaseSecondUpload;
+    let uploadBarrierTimer;
+    const bothUploadsStarted = new Promise((resolve, reject) => {
+      releaseUploads = resolve;
+      uploadBarrierTimer = setTimeout(() => reject(new Error('Both test uploads did not start')), 10000);
+    });
+    const secondUploadAllowed = new Promise((resolve) => { releaseSecondUpload = resolve; });
+    const originalPdfSave = PDFDocument.prototype.save;
+    let pdfVariant = 0;
+    const variedPdfs = mock.method(PDFDocument.prototype, 'save', async function (...args) {
+      const bytes = await originalPdfSave.apply(this, args);
+      return Buffer.concat([Buffer.from(bytes), Buffer.from(`\n% test-variant-${++pdfVariant}\n`)]);
+    });
+    const concurrentSaves = mock.method(filePrototype, 'save', async function (...args) {
+      uploads.push({ path: this.name, options: args[1] });
+      const position = uploads.length;
+      if (position === 2) releaseUploads();
+      await bothUploadsStarted;
+      if (position === 2) await secondUploadAllowed;
+      return originalSave.apply(this, args);
+    });
+    let signedResponses;
+    let firstDownloadUrl;
+    let firstDownloadedBytes;
+    try {
+      const requests = [sign(customer.token, signatureInput), sign(customer.token, signatureInput)];
+      await bothUploadsStarted;
+      const firstResponse = await Promise.race(requests);
+      assert.equal(firstResponse.status, 200, await firstResponse.clone().text());
+      const firstDownload = await fetch(`${base}/download-contract`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${customer.token}` },
+        body: JSON.stringify({ contractId: newContractBody.id }),
+      });
+      assert.equal(firstDownload.status, 200, await firstDownload.clone().text());
+      firstDownloadUrl = (await firstDownload.json()).url;
+      const firstPdf = await fetch(firstDownloadUrl);
+      assert.equal(firstPdf.status, 200);
+      firstDownloadedBytes = Buffer.from(await firstPdf.arrayBuffer());
+      releaseSecondUpload();
+      signedResponses = await Promise.all(requests);
+    } finally {
+      releaseSecondUpload();
+      clearTimeout(uploadBarrierTimer);
+      concurrentSaves.mock.restore();
+      variedPdfs.mock.restore();
+    }
     const signedResults = await Promise.all(signedResponses.map((response) => response.json()));
     assert.deepEqual(
       signedResponses.map((response) => response.status),
@@ -574,6 +662,12 @@ test('creates an idempotent pending program only for a matching quote and bookin
     assert.equal(signedResults[0].status, 'test_signed');
     assert.equal(signedResults[0].id, signedResults[1].id);
     assert.equal(signedResults[0].pdfSha256, signedResults[1].pdfSha256);
+    assert.equal(uploads.length, 2);
+    assert.notEqual(uploads[0].path, uploads[1].path);
+    assert.equal(uploads[0].options.preconditionOpts.ifGenerationMatch, 0);
+    assert.equal(uploads[1].options.preconditionOpts.ifGenerationMatch, 0);
+    assert.notEqual(uploads[0].options.metadata.metadata.firebaseStorageDownloadTokens,
+      uploads[1].options.metadata.metadata.firebaseStorageDownloadTokens);
     const signedContract = (await db.collection('contracts').doc(newContractBody.id).get()).data();
     assert.equal(signedContract.status, 'test_signed');
     assert.equal(signedContract.testOnly, true);
@@ -609,6 +703,10 @@ test('creates an idempotent pending program only for a matching quote and bookin
       .file(signedContract.pdfStoragePath).download();
     assert.equal(pdfBytes.subarray(0, 5).toString(), '%PDF-');
     assert.equal(createHash('sha256').update(pdfBytes).digest('hex'), signedContract.pdfSha256);
+    const grantedPdfText = await extractPdfText(pdfBytes);
+    assert.ok(grantedPdfText.includes('Helbredssamtykke: Givet'));
+    assert.ok(!grantedPdfText.includes('Helbredssamtykke: Afslået'));
+    assert.ok(grantedPdfText.includes('Billede- og videosamtykke: Ikke indhentet'));
     const downloadResponse = await fetch(`${base}/download-contract`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${customer.token}` },
@@ -622,6 +720,19 @@ test('creates an idempotent pending program only for a matching quote and bookin
       createHash('sha256').update(Buffer.from(await downloadedPdf.arrayBuffer())).digest('hex'),
       signedContract.pdfSha256,
     );
+    const [downloadMetadata] = await getStorage(app).bucket('demo-tbfitness.appspot.com')
+      .file(signedContract.pdfStoragePath).getMetadata();
+    const archivedUpload = uploads.find((upload) => upload.path === signedContract.pdfStoragePath);
+    assert.ok(archivedUpload);
+    assert.equal(downloadMetadata.metadata.firebaseStorageDownloadTokens,
+      archivedUpload.options.metadata.metadata.firebaseStorageDownloadTokens);
+    const stillDownloadable = await fetch(firstDownloadUrl);
+    assert.equal(stillDownloadable.status, 200);
+    assert.deepEqual(Buffer.from(await stillDownloadable.arrayBuffer()), firstDownloadedBytes);
+    assert.equal(createHash('sha256').update(firstDownloadedBytes).digest('hex'), signedContract.pdfSha256);
+    const [otherPdf] = await getStorage(app).bucket('demo-tbfitness.appspot.com')
+      .file(uploads.find((upload) => upload.path !== signedContract.pdfStoragePath).path).download();
+    assert.notEqual(createHash('sha256').update(otherPdf).digest('hex'), signedContract.pdfSha256);
     const deniedDownload = await fetch(`${base}/download-contract`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${other.token}` },
@@ -649,6 +760,9 @@ test('creates an idempotent pending program only for a matching quote and bookin
       'test_revoked',
     );
     assert.equal((await healthConsent.ref.get()).data().history.length, 2);
+    const [pdfAfterRevocation] = await getStorage(app).bucket('demo-tbfitness.appspot.com')
+      .file(signedContract.pdfStoragePath).download();
+    assert.deepEqual(pdfAfterRevocation, pdfBytes);
     const revokedPrograms = (await (await getMyPrograms(customer.token)).json()).programs;
     assert.equal(revokedPrograms.find((item) => item.id === replacementProgram.id).testHealthConsentStatus, 'test_revoked');
     const revokedAdminList = await fetch(`${base}/list`, { headers: { Authorization: `Bearer ${admin.token}` } });

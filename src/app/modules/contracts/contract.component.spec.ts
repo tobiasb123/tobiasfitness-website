@@ -11,6 +11,7 @@ describe('Guardian contract access', () => {
   async function setup(
     currentUser: { emailVerified: boolean; reload: () => Promise<void> } | null,
     accessError?: Error,
+    testSigningAvailable = false,
   ) {
     const getGuardianContract = vi.fn().mockResolvedValue({
       invitationId: 'invitation',
@@ -18,7 +19,11 @@ describe('Guardian contract access', () => {
       guardianName: 'Test Værge',
       guardianEmail: 'guardian@example.invalid',
       contractText: 'Aftalens tekst',
+      testSigningAvailable,
+      relation: 'Forælder',
+      payer: 'guardian',
     });
+    const signGuardianContract = vi.fn().mockResolvedValue({ status: 'test_signed' });
     if (accessError) getGuardianContract.mockRejectedValue(accessError);
     await TestBed.configureTestingModule({
       imports: [ContractComponent],
@@ -26,7 +31,7 @@ describe('Guardian contract access', () => {
         provideRouter([]),
         { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ token: 'test-token' }) } } },
         { provide: FirebaseService, useValue: { getAuth: () => ({ currentUser, authStateReady: async () => {} }) } },
-        { provide: ContractService, useValue: { getGuardianContract } },
+        { provide: ContractService, useValue: { getGuardianContract, signGuardianContract } },
         { provide: AuthFunctionsService, useValue: {} },
         { provide: ToastService, useValue: { open: vi.fn() } },
       ],
@@ -35,7 +40,7 @@ describe('Guardian contract access', () => {
     fixture.detectChanges();
     await vi.waitFor(() => expect(fixture.componentInstance.pending()).toBe(false));
     fixture.detectChanges();
-    return { fixture, getGuardianContract };
+    return { fixture, getGuardianContract, signGuardianContract };
   }
 
   it('asks signed-out guardians to sign in without requesting the contract', async () => {
@@ -60,6 +65,7 @@ describe('Guardian contract access', () => {
       emailVerified: true,
       reload: vi.fn().mockResolvedValue(undefined),
     });
+
     expect(getGuardianContract).toHaveBeenCalledWith('test-token');
     expect(fixture.nativeElement.textContent).toContain('Aftalens tekst');
     expect(fixture.nativeElement.textContent).toContain('Værgeunderskrift er ikke tilgængelig endnu');
@@ -67,7 +73,65 @@ describe('Guardian contract access', () => {
     fixture.destroy();
   });
 
+  it('requires both declarations before the guardian can sign the test draft', async () => {
+    const { fixture, signGuardianContract } = await setup({
+      emailVerified: true, reload: vi.fn().mockResolvedValue(undefined),
+    }, undefined, true);
+    expect(fixture.nativeElement.textContent).toContain('ikke juridisk gyldig');
+    expect((fixture.nativeElement.querySelector('button[type="submit"]') as HTMLButtonElement).disabled).toBe(true);
+    await fixture.componentInstance.signAsGuardian();
+    expect(signGuardianContract).not.toHaveBeenCalled();
+    fixture.componentInstance.guardianSigningForm.setValue({
+      fullName: 'Test Værge', accepted: true, hasAuthority: true,
+    });
+    await fixture.componentInstance.signAsGuardian();
+    expect(signGuardianContract).toHaveBeenCalledWith({
+      invitationId: 'invitation', token: 'test-token', fullName: 'Test Værge',
+      accepted: true, hasAuthority: true,
+    });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('fortsat afventende');
+    fixture.destroy();
+  });
+
   describe('Draft contract', () => {
+    it('sends a test invitation with the guardian and payer information', async () => {
+      const contract: ContractSummary = {
+        id: 'minor-draft', status: 'draft', templateVersion: '1.2',
+        customerId: 'customer', acceptedDocumentText: 'Aftaletekst', sha256: 'hash',
+        createdAt: '2030-01-01', updatedAt: '2030-01-01', guardianTestAvailable: true,
+      };
+      const createGuardianInvitation = vi.fn().mockResolvedValue({ status: 'test_pending' });
+      await TestBed.configureTestingModule({
+        imports: [ContractComponent],
+        providers: [
+          provideRouter([]),
+          { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({}) } } },
+          { provide: FirebaseService, useValue: {} },
+          { provide: ContractService, useValue: {
+            getMyContracts: vi.fn().mockResolvedValue([contract]),
+            getMyConsents: vi.fn().mockResolvedValue([]), createGuardianInvitation,
+          } },
+          { provide: ToastService, useValue: { open: vi.fn() } },
+        ],
+      }).compileComponents();
+      const fixture = TestBed.createComponent(ContractComponent);
+      fixture.detectChanges();
+      await vi.waitFor(() => expect(fixture.componentInstance.pending()).toBe(false));
+      fixture.detectChanges();
+      expect((fixture.nativeElement.querySelector('button[type="submit"]') as HTMLButtonElement).disabled).toBe(true);
+      fixture.componentInstance.guardianInvitationForm.setValue({
+        guardianName: 'Test Værge', guardianEmail: 'guardian@example.invalid',
+        guardianPhone: '12345678', relation: 'Forælder', payer: 'guardian',
+      });
+      await fixture.componentInstance.inviteGuardian(contract);
+      expect(createGuardianInvitation).toHaveBeenCalledWith({
+        contractId: contract.id, guardianName: 'Test Værge', guardianEmail: 'guardian@example.invalid',
+        guardianPhone: '12345678', relation: 'Forælder', payer: 'guardian',
+      });
+      fixture.destroy();
+    });
+
     it('shows a contact message when test health consent has been declined', async () => {
       await TestBed.configureTestingModule({
         imports: [ContractComponent],

@@ -4,6 +4,8 @@ export type ContractStatus =
   | 'draft'
   | 'test_signing'
   | 'test_signed'
+  | 'test_awaiting_guardian'
+  | 'test_guardian_signed'
   | 'pending'
   | 'awaiting_guardian'
   | 'signed'
@@ -130,7 +132,7 @@ export interface ContractInvitation {
   role: 'guardian';
   tokenHash: string;
   expiresAt: string;
-  status: 'pending' | 'signed' | 'expired' | 'cancelled';
+  status: 'pending' | 'signed' | 'expired' | 'cancelled' | 'test_pending' | 'test_signed';
   createdAt: string;
 }
 

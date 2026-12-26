@@ -15,6 +15,8 @@ export interface BookingBase {
   priceEstimate?: ProgramPrice;
   serviceDescription?: string;
   status?: BookingStatus;
+  testGuardianPending?: boolean;
+  testGuardianContractId?: string;
   trainingProgramId?: string;
   contractId?: string;
   paymentStatus?: BookingPaymentStatus;

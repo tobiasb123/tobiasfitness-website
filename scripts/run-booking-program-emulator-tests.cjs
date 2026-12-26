@@ -50,6 +50,7 @@ if (process.argv.includes('--inside-emulators')) {
     'functions/test/pending-program-booking-review.test.cjs',
     'functions/test/emulator-booking-review.test.cjs',
     'functions/test/emulator-customer-program.test.cjs',
+    'functions/test/emulator-guardian-signing.test.cjs',
   ], { cwd: root, env, stdio: 'inherit' });
   if (result.error) throw result.error;
   process.exitCode = result.status ?? 1;

@@ -69,13 +69,30 @@ It uses the `demo-tbfitness` project and fictitious data only; it does not conne
 On a freshly started empty emulator only, `node functions\test\emulator-contract-draft.test.cjs`
 tests template immutability and disabled signing. It creates and removes the draft template;
 do not run it alongside other users or tests.
-The local `npm run emulators` workflow enables an explicitly marked adult test-signing path.
+The local `npm run emulators` workflow enables explicitly marked adult and guardian test paths.
 It writes only `test_signing`/`test_signed` records to the local emulator project, archives PDFs
 in the Storage emulator, and never activates the customer program. Health-consent choices are
-recorded as test-only; image/video consent and guardian signing remain unavailable until their
-required disclosures and flows are implemented. Production signing remains blocked.
+recorded as test-only; image/video consent remains unavailable. Production signing remains blocked.
 If test PDF generation or storage fails, the customer can retry with the saved name and consent
 choice; the original test signature is reused. Reloading the contract displays the saved attempt.
+The test PDF records the health-consent choice made at signing and states that image/video
+consent was not collected. A later revocation does not change the archived PDF; the current
+consent status appears separately in the consent overview.
+Concurrent attempts upload separate test PDFs, and the transaction selects one as the archive.
+Interrupted or concurrent attempts can leave unused test PDFs in the local emulator until it is
+cleared; they never activate the program.
+
+For a fictitious customer under 18, the contract page can create a local guardian invitation
+with the guardian's contact details, relationship and proposed payer. The invitation is saved
+in `emulator-mail`; open its link while signed in to the invited guardian's separate, verified
+local account. A new local program booking for a minor starts as `awaiting_guardian`; older
+confirmed test bookings change to that status when an invitation is created. The guardian must
+explicitly confirm authority and acceptance. A new invitation invalidates the previous link.
+The guardian's test signature rechecks the linked program, booking, contract and local scheduling
+conflicts, but leaves both booking and program pending. It is not a legal signature, does not
+collect health consent and does not generate a guardian PDF. Google Calendar and final booking
+confirmation are not implemented by this test. Do not use the flow for real bookings.
+Test signatures cannot be promoted to production.
 For a signed test contract, customer and admin program views show when test health consent was
 declined, revoked, or cannot be verified. After discussing the test case, an administrator can
 record whether the program can proceed without recording health information. Assessments are
@@ -159,9 +176,9 @@ review and a new draft. The proposed price and pending program status remain unc
 After `npm --prefix functions run build`, run `npm run test:pricing` for the pricing unit tests.
 
 Contract v1.2 is a draft. Its 21 sections are transcribed from the source DOCX, including its
-unfilled fields; customer details are currently shown separately. New customer and guardian
-signatures, consent registration and guardian invitations are disabled until the signing, consent
-and PDF flows are complete. Existing consents can still be withdrawn. Existing guardian invitations
+unfilled fields; customer details are currently shown separately. Production customer and guardian
+signatures, consent registration and guardian invitations remain disabled. Existing consents can
+still be withdrawn. Existing guardian invitations
 require the invited, verified email address to view
 the draft. Customers can print a current unsigned draft and choose **Save as PDF** in their browser;
 this is not an archived or signed contract PDF. The draft is fetched again before printing, and

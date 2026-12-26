@@ -28,11 +28,27 @@ export class ContractComponent {
     guardianName: string;
     guardianEmail: string;
     contractText: string;
+    testSigningAvailable?: boolean;
+    relation?: string;
+    payer?: 'guardian' | 'customer';
   } | null>(null);
   readonly pending = signal(false);
   readonly guardianMode = signal(false);
   readonly guardianMessage = signal('');
   readonly guardianNeedsSignIn = signal(false);
+  readonly guardianSigned = signal(false);
+  readonly guardianInvitationForm = new FormGroup({
+    guardianName: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.minLength(2)] }),
+    guardianEmail: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.email] }),
+    guardianPhone: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.minLength(3)] }),
+    relation: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.minLength(2)] }),
+    payer: new FormControl<'guardian' | 'customer' | ''>('', { nonNullable: true, validators: [Validators.required] }),
+  });
+  readonly guardianSigningForm = new FormGroup({
+    fullName: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.minLength(2)] }),
+    accepted: new FormControl(false, { nonNullable: true, validators: [Validators.requiredTrue] }),
+    hasAuthority: new FormControl(false, { nonNullable: true, validators: [Validators.requiredTrue] }),
+  });
   readonly testSigningForm = new FormGroup({
     fullName: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.minLength(2)] }),
     healthConsent: new FormControl<'granted' | 'declined' | ''>('', {
@@ -99,6 +115,41 @@ export class ContractComponent {
       healthConsent: contract?.testSigningAttempt?.healthConsent ?? '',
       accepted: false,
     });
+  }
+
+  async inviteGuardian(contract: ContractSummary): Promise<void> {
+    if (!contract.guardianTestAvailable || this.pending() || this.guardianInvitationForm.invalid) return;
+    const form = this.guardianInvitationForm.getRawValue();
+    if (!form.payer) return;
+    this.pending.set(true);
+    try {
+      await this.contracts.createGuardianInvitation({ contractId: contract.id, ...form, payer: form.payer });
+      this.toast.open('Testinvitationen er gemt i emulatorens e-mail. Bookingen afventer værge.', 'success');
+      await this.loadContractData();
+    } catch (error) {
+      this.toast.open(error instanceof Error ? error.message : 'Testinvitationen kunne ikke oprettes.', 'error');
+    } finally {
+      this.pending.set(false);
+    }
+  }
+
+  async signAsGuardian(): Promise<void> {
+    const guardian = this.guardianContract();
+    const token = this.route.snapshot.paramMap.get('token');
+    if (!guardian?.testSigningAvailable || !token || this.pending() || this.guardianSigningForm.invalid) return;
+    const form = this.guardianSigningForm.getRawValue();
+    this.pending.set(true);
+    try {
+      await this.contracts.signGuardianContract({
+        invitationId: guardian.invitationId, token, fullName: form.fullName.trim(),
+        accepted: form.accepted, hasAuthority: form.hasAuthority,
+      });
+      this.guardianSigned.set(true);
+    } catch (error) {
+      this.guardianMessage.set(error instanceof Error ? error.message : 'Testunderskriften kunne ikke gemmes.');
+    } finally {
+      this.pending.set(false);
+    }
   }
 
   async signTestContract(contract: ContractSummary): Promise<void> {

@@ -356,19 +356,20 @@ describe('BookingComponent booking availability', () => {
     vi.restoreAllMocks();
   });
 
-  it.each([true, false])(
-    'avoids a second booking when release fails and the saved booking is found: %s',
-    async (found) => {
+  it.each(['confirmed', 'awaiting_guardian', 'missing'] as const)(
+    'avoids a second booking when release fails and booking status is %s',
+    async (status) => {
       vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
       vi.spyOn(console, 'error').mockImplementation(() => {});
       const saved = {
         id: 'booking-4', uid: profile.uid, date: '2027-01-05',
-        timePeriod: availability.timePeriods[0], reservationId: 'reservation-4', status: 'confirmed',
+        timePeriod: availability.timePeriods[0], reservationId: 'reservation-4', status,
+        ...(status === 'awaiting_guardian' ? { testGuardianPending: true } : {}),
       };
       const newBooking = vi.fn().mockRejectedValue(new Error('Network failed'));
       const toast = { open: vi.fn() };
       const bookingFacade = { newBooking: vi.fn() };
-      const getBookings = found
+      const getBookings = status !== 'missing'
         ? vi.fn().mockResolvedValue([saved])
         : vi.fn().mockRejectedValue(new Error('Offline'));
       await TestBed.configureTestingModule({
@@ -411,11 +412,15 @@ describe('BookingComponent booking availability', () => {
       await vi.waitFor(() => expect(component.isBooking()).toBe(false));
       fixture.detectChanges();
       expect(fixture.nativeElement.querySelector('form')).toBeNull();
-      if (found) {
+      if (status !== 'missing') {
         expect(bookingFacade.newBooking).toHaveBeenCalledWith(
           expect.objectContaining({ id: saved.id }),
         );
         expect(navigate).toHaveBeenCalledWith(['/booking/confirmation', saved.id]);
+        if (status === 'awaiting_guardian') {
+          expect(fixture.nativeElement.textContent).toContain('Din booking afventer værge');
+          expect(fixture.nativeElement.textContent).not.toContain('Din booking er bekræftet');
+        }
       } else {
         expect(component.bookingOutcomeUnknown()).toBe(true);
         expect(fixture.nativeElement.textContent).toContain('Bookingens status er ukendt');

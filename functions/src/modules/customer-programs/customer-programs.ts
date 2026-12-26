@@ -36,9 +36,10 @@ async function testContractDetails(
   testHealthConsentAssessment?: TestHealthConsentAssessment;
 } | null> {
   if (!isTestSigningEnabled() || contract.testOnly !== true ||
-      (contract.status !== 'test_signing' && contract.status !== 'test_signed')) return null;
+      (contract.status !== 'test_signing' && contract.status !== 'test_signed' &&
+       contract.status !== 'test_awaiting_guardian' && contract.status !== 'test_guardian_signed')) return null;
   const testContractStatus: TestContractStatus = contract.status;
-  if (testContractStatus === 'test_signing') return { testContractStatus };
+  if (testContractStatus !== 'test_signed') return { testContractStatus };
   const snapshot = await firestore.collection('consents').doc(`${contractId}-test-health`).get();
   const consent = snapshot.data();
   const testHealthConsentStatus: TestHealthConsentStatus =
@@ -71,7 +72,8 @@ function linkedBookingStatus(
   customerId: string,
 ): NonNullable<PendingCustomerProgram['linkedBookingStatus']> {
   if (!booking || booking.uid !== customerId || booking.trainingProgramId !== programId) return 'unavailable';
-  return booking.status === 'confirmed' || booking.status === 'cancelled' ? booking.status : 'other';
+  return booking.status === 'confirmed' || booking.status === 'cancelled' || booking.status === 'awaiting_guardian'
+    ? booking.status : 'other';
 }
 
 function priceSnapshot(quote: Record<string, unknown>): CustomerProgramPriceSnapshot {
@@ -143,6 +145,7 @@ export const createPendingProgram = createAdminEndpoint(async (req, res, user) =
             booking?.trainingProgramId === existingId) {
           return {
             ...program, id: existingId, linkedBookingStatus: linkedBookingStatus(booking, existingId, customerId),
+            ...(isTestSigningEnabled() && booking?.testGuardianPending === true ? { testGuardianPending: true } : {}),
           };
         }
       }
@@ -151,8 +154,10 @@ export const createPendingProgram = createAdminEndpoint(async (req, res, user) =
     const price = priceSnapshot(quote);
     const selection = booking?.programSelection;
     const serviceId = readId(booking?.serviceId);
+    const testGuardianBooking = isTestSigningEnabled() && booking?.status === 'awaiting_guardian' &&
+      booking.testGuardianPending === true;
     if (!bookingDoc.exists || !booking || booking.uid !== customerId ||
-        booking.status !== 'confirmed' || booking.trainingProgramId || !serviceId ||
+        (booking.status !== 'confirmed' && !testGuardianBooking) || booking.trainingProgramId || !serviceId ||
         !selection || selection.months !== price.months ||
         selection.sessionsPerWeek !== price.sessionsPerWeek) {
       throw new HttpsError('failed-precondition', 'Booking og priskladde passer ikke sammen eller er allerede knyttet');
@@ -183,7 +188,10 @@ export const createPendingProgram = createAdminEndpoint(async (req, res, user) =
     transaction.create(ref, program);
     transaction.update(quoteRef, { trainingProgramId: ref.id });
     transaction.update(bookingRef, { trainingProgramId: ref.id });
-    return { ...program, id: ref.id, linkedBookingStatus: 'confirmed' as const };
+    return {
+      ...program, id: ref.id, linkedBookingStatus: testGuardianBooking ? 'awaiting_guardian' as const : 'confirmed' as const,
+      ...(testGuardianBooking ? { testGuardianPending: true } : {}),
+    };
   });
   res.json(result);
 });
@@ -198,6 +206,7 @@ export const getPendingPrograms = createAdminEndpoint(async (_req, res) => {
       const booking = bookingId ? (await bookings.doc(bookingId).get()).data() : undefined;
       const result = {
         ...program, id: doc.id, linkedBookingStatus: linkedBookingStatus(booking, doc.id, program.customerId),
+        ...(isTestSigningEnabled() && booking?.testGuardianPending === true ? { testGuardianPending: true } : {}),
       };
       const contractId = readId(program.contractId);
       if (!contractId) return result;
@@ -207,7 +216,13 @@ export const getPendingPrograms = createAdminEndpoint(async (_req, res) => {
         return result;
       }
       const testDetails = await testContractDetails(contract, contractId, program.customerId, true);
-      if (testDetails) return { ...result, ...testDetails };
+      if (testDetails) {
+        const guardianDraft = (testDetails.testContractStatus === 'test_awaiting_guardian' ||
+          testDetails.testContractStatus === 'test_guardian_signed') &&
+          typeof contract.startDate === 'string' && typeof contract.endDate === 'string'
+          ? { contractDraft: { startDate: contract.startDate, endDate: contract.endDate } } : {};
+        return { ...result, ...testDetails, ...guardianDraft };
+      }
       if (contract.status !== 'draft' ||
           typeof contract.startDate !== 'string' || typeof contract.endDate !== 'string') return result;
       return {
@@ -243,7 +258,8 @@ export const getMyPendingPrograms = createAuthEndpoint(async (_req, res, user) =
       if (!booking || booking.uid !== user.uid || booking.trainingProgramId !== doc.id) {
         throw new HttpsError('failed-precondition', 'Et af dine forløbs bookinger er ugyldig');
       }
-      const firstBookingStatus = booking.status === 'confirmed' || booking.status === 'cancelled'
+      const firstBookingStatus = booking.status === 'confirmed' || booking.status === 'cancelled' ||
+        booking.status === 'awaiting_guardian'
         ? booking.status : 'other';
       let testDetails: Awaited<ReturnType<typeof testContractDetails>> = null;
       if (contractId) {
@@ -414,8 +430,11 @@ export const replaceCancelledProgramBooking = createAdminEndpoint(async (req, re
         oldBooking.trainingProgramId !== programId || oldBooking.status !== 'cancelled') {
       throw new HttpsError('failed-precondition', 'Den nuværende første booking er ikke aflyst eller tilknyttet korrekt');
     }
+    const testGuardianBooking = isTestSigningEnabled() && replacementBooking?.status === 'awaiting_guardian' &&
+      replacementBooking.testGuardianPending === true && !replacementBooking.testGuardianContractId;
     if (!replacementBooking || replacementBookingId === program.firstBookingId ||
-        replacementBooking.uid !== program.customerId || replacementBooking.status !== 'confirmed' ||
+        replacementBooking.uid !== program.customerId ||
+        (replacementBooking.status !== 'confirmed' && !testGuardianBooking) ||
         replacementBooking.trainingProgramId || replacementBooking.serviceId !== program.serviceId ||
         replacementBooking.programSelection?.months !== program.priceSnapshot.months ||
         replacementBooking.programSelection?.sessionsPerWeek !== program.priceSnapshot.sessionsPerWeek) {
@@ -437,7 +456,10 @@ export const replaceCancelledProgramBooking = createAdminEndpoint(async (req, re
       if (!contractId) throw new HttpsError('failed-precondition', 'Forløbets kontraktkladde er ugyldig');
       contractRef = firestore.collection('contracts').doc(contractId);
       const contract = (await transaction.get(contractRef)).data();
-      if (!contract || contract.status !== 'draft' || contract.customerId !== program.customerId ||
+      const replaceableTestGuardian = isTestSigningEnabled() && contract?.testOnly === true &&
+        (contract.status === 'test_awaiting_guardian' || contract.status === 'test_guardian_signed');
+      if (!contract || (contract.status !== 'draft' && !replaceableTestGuardian) ||
+          contract.customerId !== program.customerId ||
           contract.trainingProgramId !== programId || contract.bookingId !== program.firstBookingId) {
         throw new HttpsError('failed-precondition', 'Den eksisterende kontraktkladde kan ikke erstattes');
       }

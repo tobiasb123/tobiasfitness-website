@@ -2,8 +2,25 @@
   @if (guardianContract(); as guardian) {
     <section class="contract-card" aria-labelledby="guardian-title">
       <h1 id="guardian-title">Værgeunderskrift</h1>
-      <p>Dette er en kladde. Værgeunderskrift er ikke tilgængelig endnu.</p>
+      @if (guardian.testSigningAvailable) {
+        <p class="draft-note">TESTMILJØ: Underskriften er ikke juridisk gyldig og aktiverer ikke forløbet eller bekræfter bookingen.</p>
+        <p>Relation: {{ guardian.relation }}. Oplyst betalingsansvar: {{ guardian.payer === 'guardian' ? 'værgen' : 'kunden' }}.</p>
+      } @else {
+        <p>Dette er en kladde. Værgeunderskrift er ikke tilgængelig endnu.</p>
+      }
       <pre class="contract-text">{{ guardian.contractText }}</pre>
+      @if (guardianSigned()) {
+        <p role="status">Værgens testunderskrift er gemt. Aftalen og bookingen er fortsat afventende.</p>
+      } @else if (guardian.testSigningAvailable) {
+        <form [formGroup]="guardianSigningForm" (ngSubmit)="signAsGuardian()">
+          <label for="guardian-sign-name">Værgens fulde navn</label>
+          <input id="guardian-sign-name" formControlName="fullName" autocomplete="name" required />
+          <label><input type="checkbox" formControlName="hasAuthority" /> Jeg erklærer til testformål, at jeg har ret til at indgå aftalen som værge.</label>
+          <label><input type="checkbox" formControlName="accepted" /> Jeg har læst kladden og accepterer den til testformål.</label>
+          <button type="submit" [disabled]="pending() || guardianSigningForm.invalid">Gem værgens testunderskrift</button>
+        </form>
+        @if (guardianMessage()) { <p role="alert">{{ guardianMessage() }}</p> }
+      }
     </section>
   } @else if (guardianMode()) {
     <section class="contract-card" aria-labelledby="guardian-title">
@@ -70,7 +87,7 @@
                 Gem testunderskrift
               </button>
             </form>
-          } @else {
+          } @else if (!contract.guardianTestAvailable) {
             <p role="status">Underskrift og nye samtykker er ikke tilgængelige her. Aftalen afventer juridisk godkendelse.</p>
           }
           <button type="button" [disabled]="pending()" (click)="printDraft()">Udskriv / gem kladde som PDF</button>
@@ -106,6 +123,30 @@
         } @else if (contract.status === 'test_signed') {
           <p class="draft-note" role="note">TESTMILJØ: Denne testunderskrift er ikke juridisk gyldig, og forløbet er ikke aktiveret.</p>
           <button type="button" [disabled]="pending()" (click)="downloadContract()">Download test-PDF</button>
+        } @else if (contract.status === 'test_awaiting_guardian') {
+          <p role="status">TEST: Bookingen afventer værgeunderskrift. En ny invitation erstatter det tidligere link.</p>
+        } @else if (contract.status === 'test_guardian_signed') {
+          <p role="status">TEST: Værgens testunderskrift er gemt. Aftalen er ikke juridisk gyldig, og bookingen og forløbet er fortsat afventende.</p>
+        }
+        @if (contract.guardianTestAvailable && (contract.status === 'draft' || contract.status === 'test_awaiting_guardian')) {
+          <p class="draft-note">TESTMILJØ: Brug kun fiktive oplysninger. Invitationen sendes ikke som rigtig e-mail.</p>
+          <form [formGroup]="guardianInvitationForm" (ngSubmit)="inviteGuardian(contract)">
+            <label for="guardian-name">Værgens fulde navn</label>
+            <input id="guardian-name" formControlName="guardianName" required />
+            <label for="guardian-email">Værgens e-mail</label>
+            <input id="guardian-email" type="email" formControlName="guardianEmail" required />
+            <label for="guardian-phone">Værgens telefonnummer</label>
+            <input id="guardian-phone" type="tel" formControlName="guardianPhone" required />
+            <label for="guardian-relation">Relation til kunden</label>
+            <input id="guardian-relation" formControlName="relation" required />
+            <label for="guardian-payer">Hvem påtager sig betalingsforpligtelsen?</label>
+            <select id="guardian-payer" formControlName="payer" required>
+              <option value="">Vælg</option>
+              <option value="guardian">Værgen</option>
+              <option value="customer">Kunden</option>
+            </select>
+            <button type="submit" [disabled]="pending() || guardianInvitationForm.invalid">Opret testinvitation</button>
+          </form>
         }
       } @else {
         <p>Der findes endnu ingen kontrakt.</p>

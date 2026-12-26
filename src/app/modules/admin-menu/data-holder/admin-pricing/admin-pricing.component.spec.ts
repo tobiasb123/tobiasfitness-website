@@ -214,17 +214,18 @@ describe('AdminPricingComponent', () => {
     fixture.destroy();
   });
 
-  it('creates a pending program only from a matching quote and booking', async () => {
+  it.each(['confirmed', 'awaiting_guardian'] as const)('creates a pending program from a matching %s booking', async (status) => {
     const booking: Booking = {
       id: 'booking', uid: profile.uid, firstName: 'Test', lastName: 'Kunde',
       email: profile.email, phoneNumber: '', service: 'Træning', serviceId: 'service',
-      status: 'confirmed', date: '2030-01-10',
+      status, date: '2030-01-10', ...(status === 'awaiting_guardian' ? { testGuardianPending: true } : {}),
       timePeriod: { start: { hour: '09', minute: '00' }, end: { hour: '10', minute: '00' } },
       programSelection: { months: 3, sessionsPerWeek: 2 },
     };
     const program = {
       id: 'program', customerId: profile.uid, serviceId: 'service', serviceName: 'Træning',
       firstBookingId: booking.id, quoteId: quote.id, status: 'pending', priceStatus: 'proposed',
+      linkedBookingStatus: status, ...(status === 'awaiting_guardian' ? { testGuardianPending: true } : {}),
       priceSnapshot: { ...quote, lengthDiscountOre: 120000 },
     };
     const createPendingProgram = vi.fn().mockResolvedValue(program);
@@ -257,15 +258,17 @@ describe('AdminPricingComponent', () => {
     expect(updateBooking).toHaveBeenCalledWith(expect.objectContaining({ trainingProgramId: 'program' }));
     expect(fixture.nativeElement.textContent).toContain('prisen er ikke accepteret');
     expect(fixture.nativeElement.textContent).toContain('Forløbs-ID: program');
+    expect(fixture.componentInstance.canDraftContract(fixture.componentInstance.programs()[0])).toBe(true);
     expect(fixture.componentInstance.matchingBookings()).toEqual([]);
     fixture.destroy();
   });
 
-  it('creates a contract draft for a pending program using the selected dates', async () => {
+  it.each(['confirmed', 'awaiting_guardian'] as const)('creates a draft for a %s booking', async (status) => {
     const program = {
       id: 'program', customerId: profile.uid, serviceId: 'service', serviceName: 'Træning',
       firstBookingId: 'booking', quoteId: quote.id, status: 'pending', priceStatus: 'proposed',
-      linkedBookingStatus: 'confirmed', priceSnapshot: { ...quote, lengthDiscountOre: 120000 },
+      linkedBookingStatus: status, ...(status === 'awaiting_guardian' ? { testGuardianPending: true } : {}),
+      priceSnapshot: { ...quote, lengthDiscountOre: 120000 },
     };
     const createProgramContractDraft = vi.fn().mockResolvedValue({ id: 'contract' });
     await TestBed.configureTestingModule({

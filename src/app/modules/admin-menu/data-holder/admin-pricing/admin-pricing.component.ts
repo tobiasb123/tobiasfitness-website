@@ -75,6 +75,14 @@ export class AdminPricingComponent implements OnInit {
   readonly availableQuotes = computed(() => this.quotes().filter((quote) => !quote.trainingProgramId));
   readonly selectedContractProgram = computed(() =>
     this.programs().find((program) => program.id === this.selectedContractProgramId()));
+  canDraftContract(program: PendingCustomerProgram | undefined): boolean {
+    return !!program && !program.bookingReviewRequired &&
+      (!program.contractId || !!program.contractDraft) &&
+      (program.linkedBookingStatus === 'confirmed' ||
+       (program.linkedBookingStatus === 'awaiting_guardian' &&
+        (program.testGuardianPending === true || program.testContractStatus === 'test_awaiting_guardian' ||
+         program.testContractStatus === 'test_guardian_signed')));
+  }
   readonly programsNeedingReplacement = computed(() => this.programs().filter((program) =>
     program.linkedBookingStatus === 'cancelled' &&
     program.bookingReview?.reason === 'first_booking_cancelled'));
@@ -84,7 +92,8 @@ export class AdminPricingComponent implements OnInit {
     const program = this.selectedReplacementProgram();
     if (!program) return [];
     return this.bookings().filter((booking) =>
-      booking.uid === program.customerId && booking.status === 'confirmed' &&
+      booking.uid === program.customerId &&
+      (booking.status === 'confirmed' || (booking.status === 'awaiting_guardian' && booking.testGuardianPending === true)) &&
       booking.serviceId === program.serviceId && !booking.trainingProgramId &&
       !this.programs().some((item) => item.firstBookingId === booking.id) &&
       booking.programSelection?.months === program.priceSnapshot.months &&
@@ -95,7 +104,9 @@ export class AdminPricingComponent implements OnInit {
     if (!quote) return [];
     const sessionsPerWeek = quote.sessionsPerWeek ?? quote.sessions / (quote.months * 4);
     return this.bookings().filter((booking) =>
-      booking.uid === quote.customerId && booking.status === 'confirmed' && !!booking.serviceId &&
+      booking.uid === quote.customerId &&
+      (booking.status === 'confirmed' || (booking.status === 'awaiting_guardian' && booking.testGuardianPending === true)) &&
+      !!booking.serviceId &&
       !booking.trainingProgramId && !this.programs().some((program) => program.firstBookingId === booking.id) &&
       booking.programSelection?.months === quote.months &&
       booking.programSelection.sessionsPerWeek === sessionsPerWeek);
@@ -234,7 +245,9 @@ export class AdminPricingComponent implements OnInit {
         item.id === program.id ? {
           ...item,
           firstBookingId: result.firstBookingId,
-          linkedBookingStatus: 'confirmed',
+          linkedBookingStatus: booking.status === 'awaiting_guardian' ? 'awaiting_guardian' : 'confirmed',
+          testGuardianPending: booking.testGuardianPending,
+          testContractStatus: undefined,
           bookingReviewRequired: true,
           bookingReview: result.bookingReview,
           contractId: undefined,
@@ -255,8 +268,7 @@ export class AdminPricingComponent implements OnInit {
   async createContractDraft(): Promise<void> {
     if (this.saving() || !this.loaded() || this.loading()) return;
     const program = this.programs().find((item) => item.id === this.contractProgramId.value);
-    if (!program || program.linkedBookingStatus !== 'confirmed' || program.bookingReviewRequired ||
-        (program.contractId && !program.contractDraft) ||
+    if (!program || !this.canDraftContract(program) ||
         !this.contractStart.value || !this.contractEnd.value ||
         this.contractEnd.value < this.contractStart.value) {
       this.error.set('Vælg et forløb uden uafklaret bookingændring, med en bekræftet første booking, en redigerbar kladde og gyldige datoer.');
@@ -272,7 +284,7 @@ export class AdminPricingComponent implements OnInit {
       });
       const contractDraft = { startDate: this.contractStart.value, endDate: this.contractEnd.value };
       this.programs.update((programs) => programs.map((item) =>
-        item.id === program.id ? { ...item, contractId: contract.id, contractDraft } : item));
+        item.id === program.id ? { ...item, contractId: contract.id, contractDraft, testContractStatus: undefined } : item));
       this.contractForm.reset({ programId: '', startDate: '', endDate: '' });
       this.success.set('Kontraktkladden er gemt. Den er ikke underskrevet, og forløbet er ikke aktiveret.');
     } catch (error) {

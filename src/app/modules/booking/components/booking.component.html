@@ -2,7 +2,9 @@
   <app-booking-header></app-booking-header>
   @if (confirmedBooking(); as booking) {
     <section class="booking-confirmation" aria-labelledby="confirmation-heading">
-      <h2 #confirmationHeading id="confirmation-heading" tabindex="-1">Din booking er bekræftet!</h2>
+      <h2 #confirmationHeading id="confirmation-heading" tabindex="-1">
+        {{ booking.status === 'awaiting_guardian' ? 'TEST: Din booking afventer værge' : 'Din booking er bekræftet!' }}
+      </h2>
       <p>Bookingreference: {{ booking.id }}</p>
       <p>{{ booking.service }} · {{ booking.date }} · {{ booking.timePeriod.start.hour }}:{{ booking.timePeriod.start.minute }}–{{ booking.timePeriod.end.hour }}:{{ booking.timePeriod.end.minute }}</p>
       @if (navigationError()) {

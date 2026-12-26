@@ -281,11 +281,12 @@ export class BookingComponent implements OnInit, OnDestroy {
             try {
               const bookings = await this.bookingFunctions.getBookings();
               const saved = bookings.find((item) =>
-                item.reservationId === reservationId && item.status === 'confirmed');
+                item.reservationId === reservationId &&
+                (item.status === 'confirmed' || (item.status === 'awaiting_guardian' && item.testGuardianPending)));
               if (saved) {
                 this.showBookingConfirmation({
                   ...saved,
-                  notificationWarning: 'Din booking er registreret. Kontrollér din e-mail for en bekræftelse.',
+                  notificationWarning: 'Din booking er registreret. Kontrollér dens status i din konto.',
                 });
                 return;
               }

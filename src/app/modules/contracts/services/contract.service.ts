@@ -4,11 +4,13 @@ import { FirebaseService } from '@modules/firebase';
 export interface ContractSummary {
   id: string;
   customerId: string;
-  status: 'draft' | 'test_signing' | 'test_signed' | 'pending' | 'signed' | 'superseded' | 'cancelled' | 'awaiting_guardian';
+  status: 'draft' | 'test_signing' | 'test_signed' | 'test_awaiting_guardian' | 'test_guardian_signed' |
+    'pending' | 'signed' | 'superseded' | 'cancelled' | 'awaiting_guardian';
   templateVersion: string;
   acceptedDocumentText: string;
   sha256: string;
   testSigningAvailable?: boolean;
+  guardianTestAvailable?: boolean;
   testSigningAttempt?: { fullName: string; healthConsent: 'granted' | 'declined' };
   pdfStoragePath?: string;
   pdfSha256?: string;
@@ -99,10 +101,9 @@ export class ContractService {
     guardianEmail: string;
     guardianPhone: string;
     relation: string;
-    hasAuthority: boolean;
-    payer: string;
-  }): Promise<{ id: string; status: 'pending'; expiresAt: string }> {
-    return this.firebase.httpPost<typeof input, { id: string; status: 'pending'; expiresAt: string }>(
+    payer: 'guardian' | 'customer';
+  }): Promise<{ id: string; status: 'test_pending'; expiresAt: string }> {
+    return this.firebase.httpPost<typeof input, { id: string; status: 'test_pending'; expiresAt: string }>(
       'contracts-createGuardianInvitation',
       input,
     );
@@ -114,6 +115,9 @@ export class ContractService {
     guardianName: string;
     guardianEmail: string;
     contractText: string;
+    testSigningAvailable?: boolean;
+    relation?: string;
+    payer?: 'guardian' | 'customer';
   }> {
     return this.firebase.httpPost('contracts-getGuardianContract', { token });
   }
@@ -122,8 +126,10 @@ export class ContractService {
     invitationId: string;
     token: string;
     fullName: string;
-  }): Promise<{ status: 'signed' }> {
-    return this.firebase.httpPost<typeof input, { status: 'signed' }>(
+    accepted: boolean;
+    hasAuthority: boolean;
+  }): Promise<{ status: 'test_signed' }> {
+    return this.firebase.httpPost<typeof input, { status: 'test_signed' }>(
       'contracts-signGuardianContract',
       input,
     );

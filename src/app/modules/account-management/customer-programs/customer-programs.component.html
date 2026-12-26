@@ -18,6 +18,10 @@
           <p>Testunderskriften er gemt, men test-PDF'en afventer færdiggørelse.</p>
         } @else if (program.testContractStatus === 'test_signed') {
           <p>Testaftalen er underskrevet til testformål. Den er ikke juridisk gyldig og aktiverer ikke forløbet.</p>
+        } @else if (program.testContractStatus === 'test_awaiting_guardian') {
+          <p>TEST: Aftalen afventer værgens testunderskrift.</p>
+        } @else if (program.testContractStatus === 'test_guardian_signed') {
+          <p>TEST: Værgens testunderskrift er gemt. Aftalen er ikke juridisk gyldig, og forløbet er ikke aktiveret.</p>
         }
         @if (program.testHealthConsentStatus === 'test_declined' || program.testHealthConsentStatus === 'test_revoked') {
           <p>TEST: Helbredssamtykke er ikke givet eller er tilbagekaldt. Kontakt TBFitness om forløbet uden registrering af helbredsoplysninger.</p>
@@ -31,6 +35,8 @@
         }
         @if (program.firstBookingStatus === 'cancelled') {
           <p>Den første booking er aflyst. Kontakt TBFitness om forløbet; det ændres ikke automatisk.</p>
+        } @else if (program.firstBookingStatus === 'awaiting_guardian') {
+          <p>Den første booking afventer værge og er ikke endeligt bekræftet.</p>
         } @else if (program.firstBookingStatus === 'other') {
           <p>Den første booking er ikke bekræftet. Kontakt TBFitness om forløbet.</p>
         }
