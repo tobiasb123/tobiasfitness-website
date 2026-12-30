@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, effect, inject, input, signal } from '@angular/core';
 import { RouterModule } from '@angular/router';
-import { CustomerPendingProgramSummary, CustomerPendingProgramsResponse } from '@models/booking/customer-program';
+import { CustomerPendingProgramSummary, CustomerPendingProgramsResponse, testMinorHealthChoiceLabel } from '@models/booking/customer-program';
 import { FirebaseService } from '@modules/firebase';
 
 @Component({
@@ -16,6 +16,7 @@ import { FirebaseService } from '@modules/firebase';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CustomerProgramsComponent {
+  readonly testMinorHealthChoiceLabel = testMinorHealthChoiceLabel;
   private readonly firebase = inject(FirebaseService);
   readonly customerId = input.required<string>();
   readonly programs = signal<CustomerPendingProgramSummary[]>([]);

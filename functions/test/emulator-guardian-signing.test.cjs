@@ -1,4 +1,4 @@
-const { test, after } = require('node:test');
+const { test, after, mock } = require('node:test');
 const assert = require('node:assert/strict');
 const { createHash, randomUUID } = require('node:crypto');
 const path = require('node:path');
@@ -6,6 +6,8 @@ const express = require('express');
 const { initializeApp, deleteApp } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');
 const { getFirestore } = require('firebase-admin/firestore');
+const { getStorage } = require('firebase-admin/storage');
+const { PDFDocument, PDFArray, PDFRawStream, decodePDFRawStream } = require('pdf-lib');
 
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 if (process.env.CUSTOMER_PROGRAM_TEST !== '1' || process.env.CONTRACT_TEST_SIGNING !== '1' ||
@@ -26,12 +28,38 @@ const { calculateProgramPrice } = require(path.join(build, 'models/booking/progr
 
 after(() => deleteApp(app));
 
+async function extractPdfText(bytes) {
+  const pdf = await PDFDocument.load(bytes);
+  const lines = [];
+  for (const page of pdf.getPages()) {
+    const contents = page.node.Contents();
+    const refs = contents instanceof PDFArray ? contents.asArray() : [contents];
+    for (const ref of refs) {
+      const stream = pdf.context.lookup(ref);
+      assert.ok(stream instanceof PDFRawStream);
+      const data = Buffer.from(decodePDFRawStream(stream).decode()).toString('latin1');
+      for (const match of data.matchAll(/<([0-9A-Fa-f]+)>\s*Tj/g)) {
+        lines.push(Buffer.from(match[1], 'hex').toString('latin1'));
+      }
+    }
+  }
+  return lines.join('\n');
+}
+
 test('guardian test invitation and signature remain isolated and preserve pending booking', async () => {
   const server = express().use(express.json())
     .use('/invite', contracts.createGuardianInvitation)
     .use('/open', contracts.getGuardianContract)
     .use('/sign', contracts.signGuardianContract)
+    .use('/archive', contracts.archiveGuardianTestContract)
+    .use('/download', contracts.getContractDownloadUrl)
+    .use('/minor-choice', contracts.recordMinorTestHealthChoice)
+    .use('/guardian-choices', contracts.getMyGuardianTestHealthChoices)
+    .use('/revoke-consent', contracts.revokeConsent)
+    .use('/my-consents', contracts.getMyConsents)
+    .use('/my-contracts', contracts.getMyContracts)
     .use('/programs', programs.getMyPendingPrograms)
+    .use('/admin-programs', programs.getPendingPrograms)
     .use('/revise', contracts.createProgramContractDraft)
     .use('/replace', programs.replaceCancelledProgramBooking)
     .use('/book', bookingHandlers.newBooking)
@@ -66,6 +94,7 @@ test('guardian test invitation and signature remain isolated and preserve pendin
       phoneNumber: '12345678', admin: false,
     });
     await db.collection('users').doc(admin.uid).create({ admin: true });
+    await db.collection('users').doc(other.uid).create({ admin: false });
     const service = db.collection('services').doc();
     await service.create({ title: 'Test', active: true });
     const period = { start: { hour: '09', minute: '00' }, end: { hour: '10', minute: '00' } };
@@ -139,6 +168,9 @@ test('guardian test invitation and signature remain isolated and preserve pendin
       invitationId: invitation.id, token: invitation.token, fullName: 'Fiktiv Værge',
       accepted: true, hasAuthority: true,
     };
+    assert.notEqual((await request('minor-choice', customer.token, {
+      contractId: contract.id, role: 'customer', choice: 'granted',
+    })).status, 200);
     assert.notEqual((await request('sign', guardian.token, { ...signature, hasAuthority: false })).status, 200);
     assert.notEqual((await request('sign', other.token, signature)).status, 200);
     const invitationRef = db.collection('contractInvitations').doc(invitation.id);
@@ -158,12 +190,110 @@ test('guardian test invitation and signature remain isolated and preserve pendin
     await conflict.create({ date: '2090-01-02', timePeriod: period, status: 'confirmed' });
     assert.notEqual((await request('sign', guardian.token, signature)).status, 200);
     await conflict.delete();
-    const results = await Promise.all([
-      request('sign', guardian.token, signature),
-      request('sign', guardian.token, signature),
-    ]);
+    const filePrototype = Object.getPrototypeOf(
+      getStorage(app).bucket('demo-tbfitness.appspot.com').file('test-guardian-failure'),
+    );
+    const failure = mock.method(filePrototype, 'save', async () => {
+      throw new Error('Simulated guardian archive failure');
+    });
+    try {
+      const failed = await request('sign', guardian.token, signature);
+      assert.equal(failed.status, 500);
+      assert.match((await failed.json()).message, /Testunderskriften er gemt/);
+    } finally {
+      failure.mock.restore();
+    }
+    const signatureRef = db.collection('contractSignatures').doc(`${contract.id}-test-guardian`);
+    const originalSignature = (await signatureRef.get()).data();
+    assert.equal(originalSignature.status, 'test_signed');
+    assert.equal((await contract.get()).data().pdfSha256, undefined);
+    assert.notEqual((await request('archive', other.token, { contractId: contract.id })).status, 200);
+    assert.notEqual((await request('download', customer.token, { contractId: contract.id })).status, 200);
+    const savedRelation = originalSignature.relation;
+    const originalSave = filePrototype.save;
+    const changedDuringSave = mock.method(filePrototype, 'save', async function (...args) {
+      const result = await originalSave.apply(this, args);
+      await signatureRef.update({ relation: 'Ændret' });
+      return result;
+    });
+    try {
+      assert.equal((await request('archive', customer.token, { contractId: contract.id })).status, 400);
+    } finally {
+      changedDuringSave.mock.restore();
+      await signatureRef.update({ relation: savedRelation });
+    }
+    assert.equal((await contract.get()).data().pdfSha256, undefined);
+    const uploads = [];
+    let releaseUploads;
+    let releaseSecond;
+    const both = new Promise((resolve) => { releaseUploads = resolve; });
+    const secondAllowed = new Promise((resolve) => { releaseSecond = resolve; });
+    const originalPdfSave = PDFDocument.prototype.save;
+    let variant = 0;
+    const varied = mock.method(PDFDocument.prototype, 'save', async function (...args) {
+      return Buffer.concat([Buffer.from(await originalPdfSave.apply(this, args)), Buffer.from(`\n% variant-${++variant}\n`)]);
+    });
+    const concurrent = mock.method(filePrototype, 'save', async function (...args) {
+      uploads.push(this.name);
+      const position = uploads.length;
+      if (position === 2) releaseUploads();
+      await both;
+      if (position === 2) await secondAllowed;
+      return originalSave.apply(this, args);
+    });
+    let results;
+    let firstUrl;
+    let firstBytes;
+    const timeout = setTimeout(() => releaseUploads(), 10000);
+    try {
+      const requests = [
+        request('sign', guardian.token, signature),
+        request('archive', customer.token, { contractId: contract.id }),
+      ];
+      await both;
+      assert.equal(uploads.length, 2);
+      const firstResult = await Promise.race(requests);
+      assert.equal(firstResult.status, 200, await firstResult.clone().text());
+      const download = await request('download', customer.token, { contractId: contract.id });
+      assert.equal(download.status, 200, await download.clone().text());
+      firstUrl = (await download.json()).url;
+      const response = await fetch(firstUrl);
+      assert.equal(response.status, 200);
+      firstBytes = Buffer.from(await response.arrayBuffer());
+      releaseSecond();
+      results = await Promise.all(requests);
+    } finally {
+      clearTimeout(timeout);
+      releaseSecond();
+      concurrent.mock.restore();
+      varied.mock.restore();
+    }
     assert.deepEqual(results.map((result) => result.status), [200, 200],
       (await Promise.all(results.map((result) => result.clone().text()))).join('\n'));
+    const archived = await Promise.all(results.map((result) => result.json()));
+    assert.equal(archived[0].pdfSha256, archived[1].pdfSha256);
+    assert.notEqual(uploads[0], uploads[1]);
+    const finalContract = (await contract.get()).data();
+    assert.equal(createHash('sha256').update(firstBytes).digest('hex'), finalContract.pdfSha256);
+    assert.deepEqual(Buffer.from(await (await fetch(firstUrl)).arrayBuffer()), firstBytes);
+    assert.equal((await (await request('download', customer.token, { contractId: contract.id })).json()).url, firstUrl);
+    const pdfText = await extractPdfText(firstBytes);
+    for (const expected of ['TEST - IKKE JURIDISK GYLDIG', 'Underskriverens rolle: Værge',
+      'Relation: Forælder', 'Oplyst betalingsansvar: Værgen', 'Helbredssamtykke: Ikke indhentet',
+      'Billede- og videosamtykke: Ikke indhentet']) {
+      assert.ok(pdfText.includes(expected), expected);
+    }
+    assert.ok(pdfText.includes('Fiktiv Værge'));
+    assert.ok(pdfText.includes(guardian.email));
+    assert.ok(pdfText.includes(originalSignature.signedAt));
+    assert.ok(pdfText.includes(sha));
+    assert.equal((await signatureRef.get()).data().signedAt, originalSignature.signedAt);
+    assert.equal((await signatureRef.get()).data().pdfSha256, finalContract.pdfSha256);
+    assert.equal((await request('download', other.token, { contractId: contract.id })).status, 403);
+    delete process.env.CONTRACT_TEST_SIGNING;
+    assert.notEqual((await request('archive', customer.token, { contractId: contract.id })).status, 200);
+    assert.notEqual((await request('download', customer.token, { contractId: contract.id })).status, 200);
+    process.env.CONTRACT_TEST_SIGNING = '1';
     assert.equal((await (await request('sign', guardian.token, signature)).json()).status, 'test_signed');
     assert.equal((await contract.get()).data().status, 'test_guardian_signed');
     assert.equal((await booking.get()).data().status, 'awaiting_guardian');
@@ -174,8 +304,65 @@ test('guardian test invitation and signature remain isolated and preserve pendin
     assert.equal(saved.acceptedDocumentText, text);
     assert.equal(saved.documentSha256, sha);
     assert.equal(saved.payer, 'guardian');
-    assert.equal((await db.collection('contractEvents').where('contractId', '==', contract.id).get()).size, 1);
+    assert.equal((await db.collection('contractEvents').where('contractId', '==', contract.id).get()).size, 2);
     assert.equal((await db.collection('consents').where('contractId', '==', contract.id).get()).size, 0);
+    const choice = (role, value) => ({ contractId: contract.id, role, choice: value });
+    const guardianChoices = (token) => fetch(`${base}/guardian-choices`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.deepEqual(await (await guardianChoices(guardian.token)).json(), [{
+      contractId: contract.id, contractStatus: 'test_guardian_signed', status: 'not_decided',
+    }]);
+    assert.deepEqual(await (await guardianChoices(other.token)).json(), []);
+    assert.notEqual((await request('minor-choice', other.token, choice('guardian', 'granted'))).status, 200);
+    assert.notEqual((await request('minor-choice', customer.token, choice('guardian', 'granted'))).status, 200);
+    assert.notEqual((await request('minor-choice', guardian.token, choice('customer', 'granted'))).status, 200);
+    assert.notEqual((await request('minor-choice', customer.token, choice('customer', ''))).status, 200);
+    assert.notEqual((await request('minor-choice', customer.token, {
+      ...choice('customer', 'granted'), healthDetails: 'not permitted',
+    })).status, 200);
+    delete process.env.CONTRACT_TEST_SIGNING;
+    assert.notEqual((await request('minor-choice', customer.token, choice('customer', 'granted'))).status, 200);
+    assert.notEqual((await guardianChoices(guardian.token)).status, 200);
+    process.env.CONTRACT_TEST_SIGNING = '1';
+    const attempts = await Promise.all([
+      request('minor-choice', customer.token, choice('customer', 'granted')),
+      request('minor-choice', customer.token, choice('customer', 'granted')),
+      request('minor-choice', guardian.token, choice('guardian', 'declined')),
+    ]);
+    assert.deepEqual(attempts.map((response) => response.status), [200, 200, 200],
+      (await Promise.all(attempts.map((response) => response.clone().text()))).join('\n'));
+    const customerConsent = db.collection('consents').doc(`${contract.id}-test-minor-health-customer`);
+    const guardianConsent = db.collection('consents').doc(`${contract.id}-test-minor-health-guardian`);
+    assert.equal((await customerConsent.get()).data().history.length, 1);
+    assert.equal((await guardianConsent.get()).data().status, 'test_declined');
+    assert.notEqual((await request('revoke-consent', customer.token, { consentId: guardianConsent.id })).status, 200);
+    assert.notEqual((await request('revoke-consent', customer.token, { consentId: customerConsent.id })).status, 200);
+    assert.equal((await request('minor-choice', customer.token, choice('customer', 'revoked'))).status, 200);
+    assert.equal((await request('minor-choice', customer.token, choice('customer', 'revoked'))).status, 200);
+    assert.equal((await customerConsent.get()).data().history.length, 2);
+    assert.equal((await guardianConsent.get()).data().status, 'test_declined');
+    assert.equal((await request('minor-choice', guardian.token, choice('guardian', 'granted'))).status, 200);
+    assert.equal((await customerConsent.get()).data().status, 'test_revoked');
+    assert.equal((await guardianConsent.get()).data().history.length, 2);
+    const customerPrograms = await fetch(`${base}/programs`, { headers: { Authorization: `Bearer ${customer.token}` } });
+    assert.deepEqual((await customerPrograms.json()).programs[0].testMinorHealthChoices, {
+      customer: 'test_revoked', guardian: 'test_granted',
+    });
+    const adminPrograms = await fetch(`${base}/admin-programs`, { headers: { Authorization: `Bearer ${admin.token}` } });
+    assert.deepEqual((await adminPrograms.json()).find((item) => item.id === program.id).testMinorHealthChoices, {
+      customer: 'test_revoked', guardian: 'test_granted',
+    });
+    const myConsents = await fetch(`${base}/my-consents`, {
+      headers: { Authorization: `Bearer ${customer.token}` },
+    });
+    const choices = await myConsents.json();
+    assert.equal(choices.find((item) => item.testMinorRole === 'customer').status, 'test_revoked');
+    assert.equal(choices.find((item) => item.testMinorRole === 'guardian').status, 'test_granted');
+    assert.deepEqual(Buffer.from(await (await fetch(firstUrl)).arrayBuffer()), firstBytes);
+    assert.equal((await contract.get()).data().pdfSha256, finalContract.pdfSha256);
+    assert.equal((await booking.get()).data().status, 'awaiting_guardian');
+    assert.equal((await program.get()).data().status, 'pending');
     const revisedResponse = await request('revise', admin.token, {
       trainingProgramId: program.id, replacesContractId: contract.id,
       startDate: '2090-01-02', endDate: '2090-04-01',
@@ -183,12 +370,48 @@ test('guardian test invitation and signature remain isolated and preserve pendin
     assert.equal(revisedResponse.status, 200, await revisedResponse.clone().text());
     const revisedId = (await revisedResponse.json()).id;
     assert.equal((await contract.get()).data().status, 'superseded');
+    assert.notEqual((await request('minor-choice', customer.token, choice('customer', 'granted'))).status, 200);
+    assert.notEqual((await request('minor-choice', guardian.token, choice('guardian', 'declined'))).status, 200);
+    await invitationRef.update({ expiresAt: new Date(Date.now() - 1000).toISOString() });
+    assert.equal((await request('minor-choice', guardian.token, choice('guardian', 'revoked'))).status, 200);
+    assert.equal((await guardianConsent.get()).data().status, 'test_revoked');
+    assert.equal((await guardianConsent.get()).data().history.length, 3);
+    assert.deepEqual((await (await guardianChoices(guardian.token)).json())[0], {
+      contractId: contract.id, contractStatus: 'superseded', status: 'test_revoked',
+    });
+    assert.deepEqual(Buffer.from(await (await fetch(firstUrl)).arrayBuffer()), firstBytes);
+    const historicalDownload = await request('download', customer.token, { contractId: contract.id });
+    assert.equal(historicalDownload.status, 200);
+    assert.equal((await historicalDownload.json()).url, firstUrl);
     assert.equal((await booking.get()).data().testGuardianContractId, revisedId);
     assert.notEqual((await request('sign', guardian.token, signature)).status, 200);
     assert.equal((await db.collection('contractSignatures').doc(`${contract.id}-test-guardian`).get()).data().status,
       'test_signed');
     const reissued = await request('invite', customer.token, { ...input, contractId: revisedId });
     assert.equal(reissued.status, 200, await reissued.clone().text());
+    const newInvitation = (await reissued.json()).id;
+    const newMail = await db.collection('emulator-mail').where('invitationId', '==', newInvitation).get();
+    const newToken = newMail.docs[0].data().html.match(/guardian\/([a-f0-9]{64})/)[1];
+    const secondFailure = mock.method(filePrototype, 'save', async () => { throw new Error('Simulated archive failure'); });
+    try {
+      assert.equal((await request('sign', guardian.token, {
+        ...signature, invitationId: newInvitation, token: newToken,
+      })).status, 500);
+    } finally {
+      secondFailure.mock.restore();
+    }
+    const secondRevision = await request('revise', admin.token, {
+      trainingProgramId: program.id, replacesContractId: revisedId,
+      startDate: '2090-01-02', endDate: '2090-04-02',
+    });
+    assert.equal(secondRevision.status, 200, await secondRevision.clone().text());
+    const secondRevisedId = (await secondRevision.json()).id;
+    const myContracts = await fetch(`${base}/my-contracts`, {
+      headers: { Authorization: `Bearer ${customer.token}` },
+    });
+    assert.equal((await myContracts.json()).find((item) => item.id === revisedId).guardianTestArchiveAvailable, true);
+    assert.equal((await request('archive', customer.token, { contractId: revisedId })).status, 200);
+    assert.equal((await request('download', customer.token, { contractId: revisedId })).status, 200);
     await booking.update({ status: 'cancelled' });
     await program.update({
       bookingReviewRequired: true, bookingReview: { reason: 'first_booking_cancelled', bookingId: booking.id },
@@ -202,7 +425,7 @@ test('guardian test invitation and signature remain isolated and preserve pendin
       trainingProgramId: program.id, bookingId: replacement.id,
     });
     assert.equal(replaced.status, 200, await replaced.clone().text());
-    assert.equal((await db.collection('contracts').doc(revisedId).get()).data().status, 'superseded');
+    assert.equal((await db.collection('contracts').doc(secondRevisedId).get()).data().status, 'superseded');
     assert.equal((await program.get()).data().firstBookingId, replacement.id);
     delete process.env.CONTRACT_TEST_SIGNING;
     assert.notEqual((await request('sign', guardian.token, signature)).status, 200);

@@ -3,7 +3,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { UserProfile } from '@models/auth/interfaces';
 import { Booking } from '@models/booking/interfaces';
-import { PendingCustomerProgram, TestHealthAssessmentOutcome } from '@models/booking/customer-program';
+import { PendingCustomerProgram, TestHealthAssessmentOutcome, testMinorHealthChoiceLabel } from '@models/booking/customer-program';
 import { calculateProgramPrice, isValidProgramSelection, ProgramPriceQuote } from '@models/booking/program-price';
 import { BookingFacade } from '@modules/booking';
 import { AdminFunctionsService } from '../../services/admin-functions.service';
@@ -17,6 +17,7 @@ import { formatPriceOre } from '../../../core/helpers/format-price';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class AdminPricingComponent implements OnInit {
+  readonly testMinorHealthChoiceLabel = testMinorHealthChoiceLabel;
   private readonly admin = inject(AdminFunctionsService);
   private readonly bookingFacade = inject(BookingFacade);
   readonly profiles = input.required<UserProfile[]>();
@@ -248,6 +249,7 @@ export class AdminPricingComponent implements OnInit {
           linkedBookingStatus: booking.status === 'awaiting_guardian' ? 'awaiting_guardian' : 'confirmed',
           testGuardianPending: booking.testGuardianPending,
           testContractStatus: undefined,
+          testMinorHealthChoices: undefined,
           bookingReviewRequired: true,
           bookingReview: result.bookingReview,
           contractId: undefined,
@@ -284,7 +286,9 @@ export class AdminPricingComponent implements OnInit {
       });
       const contractDraft = { startDate: this.contractStart.value, endDate: this.contractEnd.value };
       this.programs.update((programs) => programs.map((item) =>
-        item.id === program.id ? { ...item, contractId: contract.id, contractDraft, testContractStatus: undefined } : item));
+        item.id === program.id ? {
+          ...item, contractId: contract.id, contractDraft, testContractStatus: undefined, testMinorHealthChoices: undefined,
+        } : item));
       this.contractForm.reset({ programId: '', startDate: '', endDate: '' });
       this.success.set('Kontraktkladden er gemt. Den er ikke underskrevet, og forløbet er ikke aktiveret.');
     } catch (error) {

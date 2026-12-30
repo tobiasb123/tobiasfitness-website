@@ -70,6 +70,9 @@
 
   @if (currentCustomerUid(); as customerId) {
     <div class="account-section">
+      @if (guardianTestChoicesAvailable) {
+        <a routerLink="/profile/guardian-test-consents">Mine værgetestvalg</a>
+      }
       <app-customer-programs [customerId]="customerId" />
     </div>
   }

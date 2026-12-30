@@ -84,6 +84,10 @@
       } @else if (program.testContractStatus === 'test_guardian_signed') {
         <p>TEST: Værgens testunderskrift er gemt. Bookingen og forløbet er fortsat afventende.</p>
       }
+      @if (program.testMinorHealthChoices; as choices) {
+        <p>TEST: Kundens valg: {{ testMinorHealthChoiceLabel(choices.customer) }}. Værgens valg: {{ testMinorHealthChoiceLabel(choices.guardian) }}.</p>
+        <p>Valgene er uafhængige; der er ikke vurderet juridisk gyldighed.</p>
+      }
       @if (program.testHealthConsentStatus === 'test_declined' || program.testHealthConsentStatus === 'test_revoked') {
         <p role="status">TEST: Helbredssamtykke er afvist eller tilbagekaldt. Kontakt kunden, og vurder særskilt, om forløbet kan gennemføres forsvarligt uden registrering af helbredsoplysninger.</p>
         @if (program.testHealthConsentAssessment; as assessment) {

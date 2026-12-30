@@ -27,6 +27,7 @@ import { ToastService } from '../core/services/toast/toast.service';
 import { ProgressPhotosComponent } from './progress-photos/progress-photos.component';
 import { RescheduleCalendarComponent } from './reschedule-calendar/reschedule-calendar.component';
 import { CustomerProgramsComponent } from './customer-programs/customer-programs.component';
+import { environment } from '../../../environments';
 
 export interface BookingRescheduleSelection {
   date: string;
@@ -62,6 +63,7 @@ interface PaymentRecord {
   styleUrl: './account-management.component.scss',
 })
 export class AccountManagementComponent implements OnInit, OnDestroy {
+  readonly guardianTestChoicesAvailable = environment.type === 'developmentFunc';
   readonly rescheduleAvailability = signal<BookingAvailability | null>(null);
   readonly rescheduleBookedSlots = signal<BookedSlot[]>([]);
   private readonly bookedSlotsByDate = computed(() => {

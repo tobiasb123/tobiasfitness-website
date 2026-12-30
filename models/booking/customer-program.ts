@@ -24,6 +24,7 @@ export interface PendingCustomerProgram {
   testContractStatus?: TestContractStatus;
   testGuardianPending?: boolean;
   testHealthConsentStatus?: TestHealthConsentStatus;
+  testMinorHealthChoices?: TestMinorHealthChoices;
   testHealthConsentRevision?: string;
   testHealthConsentAssessment?: TestHealthConsentAssessment;
   linkedBookingStatus?: 'confirmed' | 'awaiting_guardian' | 'cancelled' | 'other' | 'unavailable';
@@ -40,6 +41,21 @@ export interface PendingCustomerProgram {
 
 export type TestContractStatus = 'test_signing' | 'test_signed' | 'test_awaiting_guardian' | 'test_guardian_signed';
 export type TestHealthConsentStatus = 'test_granted' | 'test_declined' | 'test_revoked' | 'unavailable';
+export type TestMinorHealthChoiceStatus = TestHealthConsentStatus | 'not_decided';
+export interface TestMinorHealthChoices {
+  customer: TestMinorHealthChoiceStatus;
+  guardian: TestMinorHealthChoiceStatus;
+}
+
+export function testMinorHealthChoiceLabel(status: TestMinorHealthChoiceStatus): string {
+  switch (status) {
+    case 'test_granted': return 'ja (test)';
+    case 'test_declined': return 'nej (test)';
+    case 'test_revoked': return 'tilbagekaldt (test)';
+    case 'not_decided': return 'ikke valgt';
+    case 'unavailable': return 'kunne ikke bekræftes';
+  }
+}
 export type TestHealthAssessmentOutcome = 'can_proceed' | 'cannot_proceed';
 export interface TestHealthConsentAssessment {
   outcome: TestHealthAssessmentOutcome;
@@ -73,6 +89,7 @@ export interface CustomerPendingProgramSummary {
   contractId?: string;
   testContractStatus?: TestContractStatus;
   testHealthConsentStatus?: TestHealthConsentStatus;
+  testMinorHealthChoices?: TestMinorHealthChoices;
   testHealthConsentAssessment?: TestHealthConsentAssessment;
 }
 

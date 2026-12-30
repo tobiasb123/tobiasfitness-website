@@ -23,6 +23,10 @@
         } @else if (program.testContractStatus === 'test_guardian_signed') {
           <p>TEST: Værgens testunderskrift er gemt. Aftalen er ikke juridisk gyldig, og forløbet er ikke aktiveret.</p>
         }
+        @if (program.testMinorHealthChoices; as choices) {
+          <p>Dit testvalg: {{ testMinorHealthChoiceLabel(choices.customer) }}. Værgens testvalg: {{ testMinorHealthChoiceLabel(choices.guardian) }}.</p>
+          <p>Valgene er uafhængige; der er ikke vurderet juridisk gyldighed.</p>
+        }
         @if (program.testHealthConsentStatus === 'test_declined' || program.testHealthConsentStatus === 'test_revoked') {
           <p>TEST: Helbredssamtykke er ikke givet eller er tilbagekaldt. Kontakt TBFitness om forløbet uden registrering af helbredsoplysninger.</p>
           @if (program.testHealthConsentAssessment; as assessment) {

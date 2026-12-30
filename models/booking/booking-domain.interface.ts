@@ -152,6 +152,8 @@ export interface Consent {
   type: 'health' | 'image_video' | 'guardian' | 'start_before_cooling_off';
   status: ConsentStatus;
   testOnly?: boolean;
+  testMinorRole?: 'customer' | 'guardian';
+  actorUid?: string;
   grantedAt?: string;
   decidedAt?: string;
   revokedAt?: string;

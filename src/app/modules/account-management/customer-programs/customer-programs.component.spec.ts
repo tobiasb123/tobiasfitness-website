@@ -5,6 +5,31 @@ import { vi } from 'vitest';
 import { CustomerProgramsComponent } from './customer-programs.component';
 
 describe('CustomerProgramsComponent', () => {
+  it('displays the independent minor and guardian test choices without an assessment', async () => {
+    const httpGet = vi.fn().mockResolvedValue({
+      customerId: 'customer',
+      programs: [{
+        id: 'program', serviceName: 'Personlig træning', months: 3, sessionsPerWeek: 2,
+        sessions: 24, firstBookingId: 'booking', firstBookingStatus: 'awaiting_guardian', contractId: 'contract',
+        testContractStatus: 'test_guardian_signed',
+        testMinorHealthChoices: { customer: 'test_declined', guardian: 'not_decided' },
+      }],
+    });
+    await TestBed.configureTestingModule({
+      imports: [CustomerProgramsComponent],
+      providers: [provideRouter([]), { provide: FirebaseService, useValue: { httpGet } }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(CustomerProgramsComponent);
+    fixture.componentRef.setInput('customerId', 'customer');
+    fixture.detectChanges();
+    await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Dit testvalg: nej (test)');
+    expect(fixture.nativeElement.textContent).toContain('Værgens testvalg: ikke valgt');
+    expect(fixture.nativeElement.textContent).not.toContain('særskilt vurdering');
+    fixture.destroy();
+  });
+
   it('explains that a test-signed program with revoked consent needs a separate assessment', async () => {
     const httpGet = vi.fn().mockResolvedValue({
       customerId: 'customer',

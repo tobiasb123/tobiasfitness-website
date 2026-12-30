@@ -70,7 +70,7 @@ On a freshly started empty emulator only, `node functions\test\emulator-contract
 tests template immutability and disabled signing. It creates and removes the draft template;
 do not run it alongside other users or tests.
 The local `npm run emulators` workflow enables explicitly marked adult and guardian test paths.
-It writes only `test_signing`/`test_signed` records to the local emulator project, archives PDFs
+It writes explicitly marked test records to the local emulator project, archives PDFs
 in the Storage emulator, and never activates the customer program. Health-consent choices are
 recorded as test-only; image/video consent remains unavailable. Production signing remains blocked.
 If test PDF generation or storage fails, the customer can retry with the saved name and consent
@@ -89,9 +89,22 @@ local account. A new local program booking for a minor starts as `awaiting_guard
 confirmed test bookings change to that status when an invitation is created. The guardian must
 explicitly confirm authority and acceptance. A new invitation invalidates the previous link.
 The guardian's test signature rechecks the linked program, booking, contract and local scheduling
-conflicts, but leaves both booking and program pending. It is not a legal signature, does not
-collect health consent and does not generate a guardian PDF. Google Calendar and final booking
-confirmation are not implemented by this test. Do not use the flow for real bookings.
+conflicts, but leaves both booking and program pending. It is not a legal signature and does not
+collect health consent. The archived test PDF records the guardian's test signature, relationship,
+declared authority and payer, and explicitly states that health and image/video consent were not
+collected. If PDF generation or storage fails, the customer can retry from the contract page
+without recording another signature; existing guardian test signatures can also be archived there.
+Archived guardian test PDFs remain available from the customer's contract history after a draft
+is replaced. A saved guardian test signature can still be archived after its draft is replaced.
+After the guardian has signed, the minor and guardian can make independent, explicit test choices
+about health consent. The customer uses the contract page; the guardian uses **Mine værgetestvalg**
+on their own account page. Each account can change or revoke only its own choice. Revocation of a
+previously granted choice remains available after the invitation expires or the draft is replaced;
+new choices require the current signed test draft. The separate histories contain no health data.
+The customer and admin see both statuses without an overall validity assessment. These choices do
+not modify the archived PDF, confirm the booking or activate the program, and do not determine
+who can legally consent. Use fictitious data only; never enter actual health information.
+Google Calendar and final booking confirmation are not implemented by this test. Do not use the flow for real bookings.
 Test signatures cannot be promoted to production.
 For a signed test contract, customer and admin program views show when test health consent was
 declined, revoked, or cannot be verified. After discussing the test case, an administrator can

@@ -95,6 +95,94 @@ describe('Guardian contract access', () => {
   });
 
   describe('Draft contract', () => {
+    it('requires an explicit minor test choice and only permits revoking the customer choice', async () => {
+      const contract: ContractSummary = {
+        id: 'minor-contract', status: 'test_guardian_signed', templateVersion: '1.2', testOnly: true,
+        customerId: 'customer', acceptedDocumentText: 'Aftaletekst', sha256: 'hash',
+        createdAt: '2030-01-01', updatedAt: '2030-01-01', guardianTestAvailable: true,
+      };
+      const recordMinorTestHealthChoice = vi.fn().mockResolvedValue({ status: 'test_granted' });
+      await TestBed.configureTestingModule({
+        imports: [ContractComponent],
+        providers: [
+          provideRouter([]),
+          { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({}) } } },
+          { provide: FirebaseService, useValue: {} },
+          { provide: ContractService, useValue: {
+            getMyContracts: vi.fn().mockResolvedValue([contract]),
+            getMyConsents: vi.fn().mockResolvedValue([
+              { id: 'own', contractId: contract.id, type: 'health', status: 'test_granted', testMinorRole: 'customer' },
+              { id: 'guardian', contractId: contract.id, type: 'health', status: 'test_granted', testMinorRole: 'guardian' },
+            ]),
+            recordMinorTestHealthChoice,
+          } },
+          { provide: ToastService, useValue: { open: vi.fn() } },
+        ],
+      }).compileComponents();
+      const fixture = TestBed.createComponent(ContractComponent);
+      fixture.detectChanges();
+      await vi.waitFor(() => expect(fixture.componentInstance.pending()).toBe(false));
+      fixture.detectChanges();
+      const radios = fixture.nativeElement.querySelectorAll('input[type="radio"]') as NodeListOf<HTMLInputElement>;
+      expect([...radios].every((radio) => !radio.checked)).toBe(true);
+      expect((fixture.nativeElement.querySelector('button[type="submit"]') as HTMLButtonElement).disabled).toBe(true);
+      expect(fixture.nativeElement.textContent).not.toContain('særskilt vurdering');
+      expect(fixture.nativeElement.textContent).toContain('Dit testvalg: ja (test)');
+      expect(fixture.nativeElement.textContent).toContain('Værgens testvalg: ja (test)');
+      expect(fixture.nativeElement.querySelectorAll('.consents-card button')).toHaveLength(1);
+      radios[1].click();
+      fixture.detectChanges();
+      await fixture.componentInstance.saveMinorTestChoice(contract);
+      expect(recordMinorTestHealthChoice).toHaveBeenCalledWith(contract.id, 'customer', 'declined');
+      await fixture.componentInstance.revokeMinorTestChoice({
+        id: 'guardian', contractId: contract.id, type: 'health', status: 'test_granted', testMinorRole: 'guardian', details: {},
+      });
+      expect(recordMinorTestHealthChoice).toHaveBeenCalledTimes(1);
+      await fixture.componentInstance.revokeMinorTestChoice({
+        id: 'own', contractId: contract.id, type: 'health', status: 'test_granted', testMinorRole: 'customer', details: {},
+      });
+      expect(recordMinorTestHealthChoice).toHaveBeenLastCalledWith(contract.id, 'customer', 'revoked');
+      fixture.destroy();
+    });
+
+    it.each(['test_guardian_signed', 'superseded'] as const)(
+      'retries the guardian PDF archive for %s and shows its download when complete', async (status) => {
+      const contract: ContractSummary = {
+        id: 'guardian-contract', status, templateVersion: '1.2', testOnly: true,
+        customerId: 'customer', acceptedDocumentText: 'Aftaletekst', sha256: 'hash',
+        createdAt: '2030-01-01', updatedAt: '2030-01-01', guardianTestAvailable: true,
+        guardianTestArchiveAvailable: status === 'superseded',
+      };
+      const getMyContracts = vi.fn().mockResolvedValueOnce([contract]).mockResolvedValue([{
+        ...contract, guardianTestArchiveAvailable: false, pdfSha256: 'pdf-hash', pdfStoragePath: 'contracts-test/file',
+      }]);
+      const archiveGuardianTestContract = vi.fn().mockResolvedValue({ status: 'test_signed', pdfSha256: 'pdf-hash' });
+      await TestBed.configureTestingModule({
+        imports: [ContractComponent],
+        providers: [
+          provideRouter([]),
+          { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({}) } } },
+          { provide: FirebaseService, useValue: {} },
+          { provide: ContractService, useValue: {
+            getMyContracts, getMyConsents: vi.fn().mockResolvedValue([]), archiveGuardianTestContract,
+          } },
+          { provide: ToastService, useValue: { open: vi.fn() } },
+        ],
+      }).compileComponents();
+      const fixture = TestBed.createComponent(ContractComponent);
+      fixture.detectChanges();
+      await vi.waitFor(() => expect(fixture.componentInstance.pending()).toBe(false));
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain(status === 'superseded'
+        ? 'Den tidligere værgetestunderskrift mangler et PDF-arkiv' : 'Underskriften gemmes ikke igen');
+      await fixture.componentInstance.archiveGuardianTestContract(contract);
+      fixture.detectChanges();
+      expect(archiveGuardianTestContract).toHaveBeenCalledWith(contract.id);
+      expect(fixture.nativeElement.textContent).toContain(status === 'superseded'
+        ? 'Download tidligere værge-test-PDF' : 'Download værgens test-PDF');
+      fixture.destroy();
+    });
+
     it('sends a test invitation with the guardian and payer information', async () => {
       const contract: ContractSummary = {
         id: 'minor-draft', status: 'draft', templateVersion: '1.2',

@@ -3,7 +3,7 @@ import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';
 import {
   CustomerPendingProgramSummary, CustomerProgramPriceSnapshot, PendingCustomerProgram,
-  TestContractStatus, TestHealthConsentAssessment, TestHealthConsentStatus,
+  TestContractStatus, TestHealthConsentAssessment, TestHealthConsentStatus, TestMinorHealthChoices,
 } from '../../../../models/booking/customer-program';
 import { isSpecialMeetingService } from '../../../../models/booking/booking-service';
 import { isValidProgramSelection } from '../../../../models/booking/program-price';
@@ -32,6 +32,7 @@ async function testContractDetails(
 ): Promise<{
   testContractStatus: TestContractStatus;
   testHealthConsentStatus?: TestHealthConsentStatus;
+  testMinorHealthChoices?: TestMinorHealthChoices;
   testHealthConsentRevision?: string;
   testHealthConsentAssessment?: TestHealthConsentAssessment;
 } | null> {
@@ -39,6 +40,31 @@ async function testContractDetails(
       (contract.status !== 'test_signing' && contract.status !== 'test_signed' &&
        contract.status !== 'test_awaiting_guardian' && contract.status !== 'test_guardian_signed')) return null;
   const testContractStatus: TestContractStatus = contract.status;
+  if (testContractStatus === 'test_guardian_signed') {
+    const [customerSnapshot, guardianSnapshot, signatureSnapshot] = await Promise.all([
+      firestore.collection('consents').doc(`${contractId}-test-minor-health-customer`).get(),
+      firestore.collection('consents').doc(`${contractId}-test-minor-health-guardian`).get(),
+      firestore.collection('contractSignatures').doc(`${contractId}-test-guardian`).get(),
+    ]);
+    const signature = signatureSnapshot.data();
+    const guardianUid = signature?.testOnly === true && signature.status === 'test_signed' &&
+      signature.signerRole === 'guardian' && signature.contractId === contractId &&
+      signature.customerId === customerId && typeof signature.signerUid === 'string'
+      ? signature.signerUid : undefined;
+    const status = (snapshot: FirebaseFirestore.DocumentSnapshot, role: 'customer' | 'guardian') => {
+      if (!guardianUid) return 'unavailable' as const;
+      if (!snapshot.exists) return 'not_decided' as const;
+      const consent = snapshot.data();
+      return consent?.testOnly === true && consent.type === 'health' &&
+        consent.contractId === contractId && consent.customerId === customerId &&
+        consent.testMinorRole === role && consent.actorUid === (role === 'customer' ? customerId : guardianUid) &&
+        (consent.status === 'test_granted' || consent.status === 'test_declined' || consent.status === 'test_revoked')
+        ? consent.status as TestHealthConsentStatus : 'unavailable' as const;
+    };
+    return { testContractStatus, testMinorHealthChoices: {
+      customer: status(customerSnapshot, 'customer'), guardian: status(guardianSnapshot, 'guardian'),
+    } };
+  }
   if (testContractStatus !== 'test_signed') return { testContractStatus };
   const snapshot = await firestore.collection('consents').doc(`${contractId}-test-health`).get();
   const consent = snapshot.data();

@@ -11,6 +11,8 @@ export interface ContractSummary {
   sha256: string;
   testSigningAvailable?: boolean;
   guardianTestAvailable?: boolean;
+  guardianTestArchiveAvailable?: boolean;
+  testOnly?: boolean;
   testSigningAttempt?: { fullName: string; healthConsent: 'granted' | 'declined' };
   pdfStoragePath?: string;
   pdfSha256?: string;
@@ -20,12 +22,21 @@ export interface ContractSummary {
 
 export interface ConsentSummary {
   id: string;
+  contractId?: string;
+  testMinorRole?: 'customer' | 'guardian';
   type: 'health' | 'image_video' | 'guardian' | 'start_before_cooling_off';
   status: 'granted' | 'revoked' | 'test_granted' | 'test_declined' | 'test_revoked';
   grantedAt?: string;
   decidedAt?: string;
   revokedAt?: string;
   details: Record<string, unknown>;
+}
+
+export type MinorTestChoice = 'test_granted' | 'test_declined' | 'test_revoked' | 'not_decided';
+export interface GuardianTestHealthChoice {
+  contractId: string;
+  contractStatus: 'test_guardian_signed' | 'superseded';
+  status: MinorTestChoice;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -88,6 +99,18 @@ export class ContractService {
     return this.firebase.httpGet<ConsentSummary[]>('contracts-getMyConsents');
   }
 
+  recordMinorTestHealthChoice(
+    contractId: string,
+    role: 'customer' | 'guardian',
+    choice: 'granted' | 'declined' | 'revoked',
+  ): Promise<{ id: string; status: MinorTestChoice }> {
+    return this.firebase.httpPost('contracts-recordMinorTestHealthChoice', { contractId, role, choice });
+  }
+
+  getMyGuardianTestHealthChoices(): Promise<GuardianTestHealthChoice[]> {
+    return this.firebase.httpGet('contracts-getMyGuardianTestHealthChoices');
+  }
+
   getContractDownloadUrl(contractId: string): Promise<{ url: string; expiresAt?: string }> {
     return this.firebase.httpPost<{ contractId: string }, { url: string; expiresAt?: string }>(
       'contracts-getContractDownloadUrl',
@@ -128,10 +151,14 @@ export class ContractService {
     fullName: string;
     accepted: boolean;
     hasAuthority: boolean;
-  }): Promise<{ status: 'test_signed' }> {
-    return this.firebase.httpPost<typeof input, { status: 'test_signed' }>(
+  }): Promise<{ status: 'test_signed'; pdfSha256: string }> {
+    return this.firebase.httpPost<typeof input, { status: 'test_signed'; pdfSha256: string }>(
       'contracts-signGuardianContract',
       input,
     );
+  }
+
+  archiveGuardianTestContract(contractId: string): Promise<{ status: 'test_signed'; pdfSha256: string }> {
+    return this.firebase.httpPost('contracts-archiveGuardianTestContract', { contractId });
   }
 }

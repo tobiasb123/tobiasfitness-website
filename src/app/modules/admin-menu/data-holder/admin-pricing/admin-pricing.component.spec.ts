@@ -312,6 +312,8 @@ describe('AdminPricingComponent', () => {
       firstBookingId: 'booking', quoteId: quote.id, status: 'pending', priceStatus: 'proposed',
       linkedBookingStatus: 'confirmed', priceSnapshot: { ...quote, lengthDiscountOre: 120000 }, contractId: 'old',
       contractDraft: { startDate: '2030-01-01', endDate: '2030-03-31' },
+      testContractStatus: 'test_guardian_signed',
+      testMinorHealthChoices: { customer: 'test_revoked', guardian: 'test_granted' },
     };
     const createProgramContractDraft = vi.fn().mockResolvedValue({ id: 'new' });
     await TestBed.configureTestingModule({
@@ -331,6 +333,9 @@ describe('AdminPricingComponent', () => {
     fixture.detectChanges();
     await vi.waitFor(() => expect(fixture.componentInstance.loaded()).toBe(true));
     fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Kundens valg: tilbagekaldt (test)');
+    expect(fixture.nativeElement.textContent).toContain('Værgens valg: ja (test)');
+    expect(fixture.nativeElement.textContent).toContain('ikke vurderet juridisk gyldighed');
     const select: HTMLSelectElement = fixture.nativeElement.querySelector('#contract-program');
     select.value = 'program';
     select.dispatchEvent(new Event('change', { bubbles: true }));
@@ -346,6 +351,7 @@ describe('AdminPricingComponent', () => {
       trainingProgramId: 'program', startDate: '2030-01-01', endDate: '2030-04-01', replacesContractId: 'old',
     });
     expect(fixture.nativeElement.textContent).toContain('Kontraktkladde-ID: new');
+    expect(fixture.nativeElement.textContent).not.toContain('Kundens valg:');
     fixture.destroy();
   });
 

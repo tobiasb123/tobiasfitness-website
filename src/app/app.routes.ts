@@ -97,6 +97,12 @@ export const routes: RouteExt[] = [
       import('./modules/contracts/contract.component').then((m) => m.ContractComponent),
   },
   {
+    path: 'profile/guardian-test-consents',
+    loadComponent: () =>
+      import('./modules/contracts/guardian-test-consents.component').then((m) => m.GuardianTestConsentsComponent),
+    canActivate: [authenticatedGuard],
+  },
+  {
     path: 'profile/contracts',
     loadComponent: () =>
       import('./modules/contracts/contract.component').then((m) => m.ContractComponent),

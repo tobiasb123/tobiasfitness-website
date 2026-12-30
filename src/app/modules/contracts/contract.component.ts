@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/cor
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 import { FirebaseService } from '@modules/firebase';
+import { testMinorHealthChoiceLabel } from '@models/booking/customer-program';
 import { ToastService } from '../core/services/toast/toast.service';
 import { ConsentSummary, ContractService, ContractSummary } from './services/contract.service';
 import { renderDraftContractPrint } from './draft-contract-print';
@@ -37,6 +38,11 @@ export class ContractComponent {
   readonly guardianMessage = signal('');
   readonly guardianNeedsSignIn = signal(false);
   readonly guardianSigned = signal(false);
+  readonly minorTestChoiceForm = new FormGroup({
+    choice: new FormControl<'granted' | 'declined' | ''>('', {
+      nonNullable: true, validators: [Validators.required],
+    }),
+  });
   readonly guardianInvitationForm = new FormGroup({
     guardianName: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.minLength(2)] }),
     guardianEmail: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.email] }),
@@ -110,6 +116,7 @@ export class ContractComponent {
 
   selectContract(contract: ContractSummary | null): void {
     this.selectedContract.set(contract);
+    this.minorTestChoiceForm.reset();
     this.testSigningForm.reset({
       fullName: contract?.testSigningAttempt?.fullName ?? '',
       healthConsent: contract?.testSigningAttempt?.healthConsent ?? '',
@@ -139,6 +146,7 @@ export class ContractComponent {
     if (!guardian?.testSigningAvailable || !token || this.pending() || this.guardianSigningForm.invalid) return;
     const form = this.guardianSigningForm.getRawValue();
     this.pending.set(true);
+    this.guardianMessage.set('');
     try {
       await this.contracts.signGuardianContract({
         invitationId: guardian.invitationId, token, fullName: form.fullName.trim(),
@@ -147,6 +155,22 @@ export class ContractComponent {
       this.guardianSigned.set(true);
     } catch (error) {
       this.guardianMessage.set(error instanceof Error ? error.message : 'Testunderskriften kunne ikke gemmes.');
+    } finally {
+      this.pending.set(false);
+    }
+  }
+
+  async archiveGuardianTestContract(contract: ContractSummary): Promise<void> {
+    if (!contract.testSigningAvailable && !contract.guardianTestAvailable) return;
+    if (this.pending() || (contract.status !== 'test_guardian_signed' &&
+        !(contract.status === 'superseded' && contract.guardianTestArchiveAvailable))) return;
+    this.pending.set(true);
+    try {
+      await this.contracts.archiveGuardianTestContract(contract.id);
+      this.toast.open('Værgens test-PDF er arkiveret. Forløbet er ikke aktiveret.', 'success');
+      await this.loadContractData();
+    } catch (error) {
+      this.toast.open(error instanceof Error ? error.message : 'Test-PDF’en kunne ikke arkiveres.', 'error');
     } finally {
       this.pending.set(false);
     }
@@ -182,6 +206,40 @@ export class ContractComponent {
       await this.loadContractData();
     } catch (error) {
       this.toast.open(error instanceof Error ? error.message : 'Samtykket kunne ikke tilbagekaldes.', 'error');
+    } finally {
+      this.pending.set(false);
+    }
+  }
+
+  async saveMinorTestChoice(contract: ContractSummary): Promise<void> {
+    const choice = this.minorTestChoiceForm.controls.choice.value;
+    if (!contract.guardianTestAvailable || contract.status !== 'test_guardian_signed' || !choice || this.pending()) return;
+    await this.updateMinorTestChoice(contract.id, choice);
+  }
+
+  minorTestChoiceStatus(contractId: string, role: 'customer' | 'guardian'): string {
+    const consent = this.consents().find((item) => item.contractId === contractId && item.testMinorRole === role);
+    if (!consent) return testMinorHealthChoiceLabel('not_decided');
+    const status = consent.status;
+    return testMinorHealthChoiceLabel(
+      status === 'test_granted' || status === 'test_declined' || status === 'test_revoked' ? status : 'unavailable',
+    );
+  }
+
+  async revokeMinorTestChoice(consent: ConsentSummary): Promise<void> {
+    if (consent.testMinorRole !== 'customer' || consent.status !== 'test_granted' ||
+        !consent.contractId || this.pending()) return;
+    await this.updateMinorTestChoice(consent.contractId, 'revoked');
+  }
+
+  private async updateMinorTestChoice(contractId: string, choice: 'granted' | 'declined' | 'revoked'): Promise<void> {
+    this.pending.set(true);
+    try {
+      await this.contracts.recordMinorTestHealthChoice(contractId, 'customer', choice);
+      this.toast.open('Dit testvalg er gemt. Forløbet er ikke aktiveret.', 'success');
+      await this.loadContractData();
+    } catch (error) {
+      this.toast.open(error instanceof Error ? error.message : 'Testvalget kunne ikke gemmes.', 'error');
     } finally {
       this.pending.set(false);
     }

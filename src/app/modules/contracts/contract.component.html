@@ -10,7 +10,8 @@
       }
       <pre class="contract-text">{{ guardian.contractText }}</pre>
       @if (guardianSigned()) {
-        <p role="status">Værgens testunderskrift er gemt. Aftalen og bookingen er fortsat afventende.</p>
+        <p role="status">Værgens testunderskrift og test-PDF er gemt. Aftalen og bookingen er fortsat afventende.</p>
+        <a routerLink="/profile/guardian-test-consents">Gå til mine særskilte værgetestvalg</a>
       } @else if (guardian.testSigningAvailable) {
         <form [formGroup]="guardianSigningForm" (ngSubmit)="signAsGuardian()">
           <label for="guardian-sign-name">Værgens fulde navn</label>
@@ -127,6 +128,35 @@
           <p role="status">TEST: Bookingen afventer værgeunderskrift. En ny invitation erstatter det tidligere link.</p>
         } @else if (contract.status === 'test_guardian_signed') {
           <p role="status">TEST: Værgens testunderskrift er gemt. Aftalen er ikke juridisk gyldig, og bookingen og forløbet er fortsat afventende.</p>
+          @if (contract.guardianTestAvailable) {
+            <p>Dette er dit eget testvalg, uafhængigt af værgens. Der vurderes ikke juridisk gyldighed,
+              og du må ikke indtaste helbredsoplysninger. Testvalget ændrer ikke den arkiverede PDF.</p>
+            <p>Dit testvalg: {{ minorTestChoiceStatus(contract.id, 'customer') }}.
+              Værgens testvalg: {{ minorTestChoiceStatus(contract.id, 'guardian') }}.</p>
+            <form [formGroup]="minorTestChoiceForm" (ngSubmit)="saveMinorTestChoice(contract)">
+              <fieldset>
+                <legend>Dit særskilte testvalg om helbredsoplysninger</legend>
+                <label><input type="radio" formControlName="choice" value="granted" /> Jeg siger ja til testformålet.</label>
+                <label><input type="radio" formControlName="choice" value="declined" /> Jeg siger nej til testformålet.</label>
+              </fieldset>
+              <button type="submit" [disabled]="pending() || minorTestChoiceForm.invalid">Gem mit testvalg</button>
+            </form>
+          }
+          @if (contract.guardianTestAvailable || contract.testSigningAvailable) {
+            @if (contract.pdfSha256 && contract.pdfStoragePath) {
+              <button type="button" [disabled]="pending()" (click)="downloadContract()">Download værgens test-PDF</button>
+            } @else {
+              <p>Test-PDF'en afventer arkivering. Underskriften gemmes ikke igen.</p>
+              <button type="button" [disabled]="pending()" (click)="archiveGuardianTestContract(contract)">Færdiggør test-PDF</button>
+            }
+          }
+        }
+        @if (contract.status === 'superseded' && contract.testOnly && contract.pdfSha256 && contract.pdfStoragePath &&
+          (contract.guardianTestAvailable || contract.testSigningAvailable)) {
+          <button type="button" [disabled]="pending()" (click)="downloadContract()">Download tidligere værge-test-PDF</button>
+        } @else if (contract.status === 'superseded' && contract.guardianTestArchiveAvailable) {
+          <p>Den tidligere værgetestunderskrift mangler et PDF-arkiv.</p>
+          <button type="button" [disabled]="pending()" (click)="archiveGuardianTestContract(contract)">Færdiggør tidligere test-PDF</button>
         }
         @if (contract.guardianTestAvailable && (contract.status === 'draft' || contract.status === 'test_awaiting_guardian')) {
           <p class="draft-note">TESTMILJØ: Brug kun fiktive oplysninger. Invitationen sendes ikke som rigtig e-mail.</p>
@@ -157,12 +187,15 @@
       <h2 id="consents-title">Mine samtykker</h2>
       @for (consent of consents(); track consent.id) {
         <article>
-          <strong>{{ consent.type }}</strong>
+          <strong>{{ consent.testMinorRole === 'customer' ? 'Kundens testvalg om helbred' : consent.testMinorRole === 'guardian' ? 'Værgens testvalg om helbred' : consent.type }}</strong>
           <span>{{ consent.status }}</span>
-          @if (consent.type === 'health' && (consent.status === 'test_declined' || consent.status === 'test_revoked')) {
+          @if (consent.testMinorRole) { <span>Aftale: {{ consent.contractId }}</span> }
+          @if (!consent.testMinorRole && consent.type === 'health' && (consent.status === 'test_declined' || consent.status === 'test_revoked')) {
             <p>TEST: Kontakt TBFitness om en særskilt vurdering af forløbet uden registrering af helbredsoplysninger. Testforløbet er ikke aktiveret.</p>
           }
-          @if (consent.status === 'granted' || consent.status === 'test_granted') {
+          @if (consent.status === 'test_granted' && consent.testMinorRole === 'customer') {
+            <button type="button" [disabled]="pending()" (click)="revokeMinorTestChoice(consent)">Tilbagekald mit testvalg</button>
+          } @else if (!consent.testMinorRole && (consent.status === 'granted' || consent.status === 'test_granted')) {
             <button type="button" [disabled]="pending()" (click)="revokeConsent(consent)">
               Tilbagekald samtykke
             </button>
