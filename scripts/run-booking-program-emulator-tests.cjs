@@ -44,11 +44,14 @@ if (process.argv.includes('--inside-emulators')) {
   env.CUSTOMER_PROGRAM_TEST = '1';
   env.BOOKING_REVIEW_TEST = '1';
   env.CONTRACT_TEST_SIGNING = '1';
+  env.BOOKING_PRICE_TEST = '1';
+  env.FUNCTIONS_EMULATOR = 'true';
   const result = spawnSync(process.execPath, [
     '--test',
     '--test-concurrency=1',
     'functions/test/pending-program-booking-review.test.cjs',
     'functions/test/emulator-booking-review.test.cjs',
+    'functions/test/emulator-booking-price.test.cjs',
     'functions/test/emulator-customer-program.test.cjs',
     'functions/test/emulator-guardian-signing.test.cjs',
   ], { cwd: root, env, stdio: 'inherit' });

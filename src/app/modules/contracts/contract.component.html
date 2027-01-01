@@ -8,7 +8,7 @@
       } @else {
         <p>Dette er en kladde. Værgeunderskrift er ikke tilgængelig endnu.</p>
       }
-      <pre class="contract-text">{{ guardian.contractText }}</pre>
+      <pre class="contract-text" tabindex="0" aria-label="Aftalens tekst">{{ guardian.contractText }}</pre>
       @if (guardianSigned()) {
         <p role="status">Værgens testunderskrift og test-PDF er gemt. Aftalen og bookingen er fortsat afventende.</p>
         <a routerLink="/profile/guardian-test-consents">Gå til mine særskilte værgetestvalg</a>
@@ -38,29 +38,33 @@
   } @else {
     <section class="contract-card" aria-labelledby="contract-title">
       <h1 id="contract-title">Forløbsaftale</h1>
+      <p class="page-intro">Her kan du læse din aftale og se dine registrerede valg.</p>
       @if (contractsList().length > 1) {
         <h2>Vælg aftale</h2>
-        <ul>
+        <ul class="contract-list">
           @for (item of contractsList(); track item.id) {
             <li>
               <button type="button" [attr.aria-pressed]="selectedContract()?.id === item.id"
                 (click)="selectContract(item)">
-                Version {{ item.templateVersion }} · {{ item.status === 'superseded' ? 'erstattet' : item.status }} · {{ item.id }}
+                Version {{ item.templateVersion }} · {{ contractStatusLabel[item.status] }} · {{ item.id }}
               </button>
             </li>
           }
         </ul>
       }
       @if (selectedContract(); as contract) {
-        <p class="contract-meta">Kontraktversion {{ contract.templateVersion }} · Status: {{ contract.status === 'superseded' ? 'erstattet' : contract.status }}</p>
+        <p class="contract-meta">Kontraktversion {{ contract.templateVersion }} · Status: {{ contractStatusLabel[contract.status] }}</p>
         @if (contract.status === 'draft') {
           <p class="draft-note" role="note">
             Denne aftale er en kladde og afventer juridisk godkendelse.
           </p>
+          @if (contract.adminApproved === false) {
+            <p role="status">Aftalen afventer din træners godkendelse, før den kan testunderskrives.</p>
+          }
         } @else if (contract.status === 'superseded') {
           <p class="draft-note" role="note">Denne tidligere kladde er erstattet af en nyere version.</p>
         }
-        <pre class="contract-text">{{ contract.acceptedDocumentText }}</pre>
+        <pre class="contract-text" tabindex="0" aria-label="Aftalens tekst">{{ contract.acceptedDocumentText }}</pre>
 
         @if (contract.status === 'draft') {
           @if (contract.testSigningAvailable) {
@@ -131,7 +135,7 @@
           @if (contract.guardianTestAvailable) {
             <p>Dette er dit eget testvalg, uafhængigt af værgens. Der vurderes ikke juridisk gyldighed,
               og du må ikke indtaste helbredsoplysninger. Testvalget ændrer ikke den arkiverede PDF.</p>
-            <p>Dit testvalg: {{ minorTestChoiceStatus(contract.id, 'customer') }}.
+            <p class="choice-summary">Dit testvalg: {{ minorTestChoiceStatus(contract.id, 'customer') }}.
               Værgens testvalg: {{ minorTestChoiceStatus(contract.id, 'guardian') }}.</p>
             <form [formGroup]="minorTestChoiceForm" (ngSubmit)="saveMinorTestChoice(contract)">
               <fieldset>
@@ -164,7 +168,8 @@
             <label for="guardian-name">Værgens fulde navn</label>
             <input id="guardian-name" formControlName="guardianName" required />
             <label for="guardian-email">Værgens e-mail</label>
-            <input id="guardian-email" type="email" formControlName="guardianEmail" required />
+            <input id="guardian-email" type="email" formControlName="guardianEmail" aria-describedby="guardian-email-hint" required />
+            <small id="guardian-email-hint">Værgen skal bruge sin egen e-mailadresse, forskellig fra kundens.</small>
             <label for="guardian-phone">Værgens telefonnummer</label>
             <input id="guardian-phone" type="tel" formControlName="guardianPhone" required />
             <label for="guardian-relation">Relation til kunden</label>
@@ -187,9 +192,9 @@
       <h2 id="consents-title">Mine samtykker</h2>
       @for (consent of consents(); track consent.id) {
         <article>
-          <strong>{{ consent.testMinorRole === 'customer' ? 'Kundens testvalg om helbred' : consent.testMinorRole === 'guardian' ? 'Værgens testvalg om helbred' : consent.type }}</strong>
-          <span>{{ consent.status }}</span>
-          @if (consent.testMinorRole) { <span>Aftale: {{ consent.contractId }}</span> }
+          <strong>{{ consent.testMinorRole === 'customer' ? 'Kundens testvalg om helbred' : consent.testMinorRole === 'guardian' ? 'Værgens testvalg om helbred' : consentTypeLabel[consent.type] }}</strong>
+          <span class="consent-status">{{ consentStatusLabel[consent.status] }}</span>
+          @if (consent.testMinorRole) { <small>Aftale: {{ consent.contractId }}</small> }
           @if (!consent.testMinorRole && consent.type === 'health' && (consent.status === 'test_declined' || consent.status === 'test_revoked')) {
             <p>TEST: Kontakt TBFitness om en særskilt vurdering af forløbet uden registrering af helbredsoplysninger. Testforløbet er ikke aktiveret.</p>
           }

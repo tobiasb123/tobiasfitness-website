@@ -3,6 +3,7 @@ import { ActivatedRoute, RouterModule } from '@angular/router';
 import { Booking } from '@models/booking/interfaces';
 import { BookingFunctionsService } from '@modules/booking';
 import { formatPriceOre } from '../../core/helpers/format-price';
+import { bookingStatusLabel } from '../../core/helpers/booking-status';
 
 @Component({
   selector: 'app-booking-detail',
@@ -13,6 +14,7 @@ import { formatPriceOre } from '../../core/helpers/format-price';
 })
 export class BookingDetailComponent implements OnInit {
   readonly formatOre = formatPriceOre;
+  readonly bookingStatusLabel = bookingStatusLabel;
   private readonly route = inject(ActivatedRoute);
   private readonly bookingFunctions = inject(BookingFunctionsService);
 
@@ -73,20 +75,6 @@ export class BookingDetailComponent implements OnInit {
   formatDate(date: string): string {
     const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
     return match ? `${match[3]}-${match[2]}-${match[1]}` : date;
-  }
-
-  bookingStatusLabel(status: Booking['status']): string {
-    const labels: Record<NonNullable<Booking['status']>, string> = {
-      pending: 'Afventer',
-      awaiting_contract: 'Afventer aftale',
-      awaiting_guardian: 'Afventer værge',
-      confirmed: 'Bekræftet',
-      completed: 'Afsluttet',
-      cancelled: 'Aflyst',
-      no_show: 'Udeblevet',
-      expired: 'Udløbet',
-    };
-    return status ? labels[status] : 'Ikke registreret';
   }
 
   paymentStatusLabel(status: Booking['paymentStatus']): string {

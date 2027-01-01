@@ -69,6 +69,21 @@ It uses the `demo-tbfitness` project and fictitious data only; it does not conne
 On a freshly started empty emulator only, `node functions\test\emulator-contract-draft.test.cjs`
 tests template immutability and disabled signing. It creates and removes the draft template;
 do not run it alongside other users or tests.
+
+A program booking creates its pending program, price draft and contract draft together.
+The first booking must fall within the selected program period. In **Forløb og aftaler**,
+an administrator can review the contract, change the start date, duration, weekly frequency
+and individual discount, and approve the current draft. Changing a draft creates a new version
+that must be approved again before the customer can sign or invite a guardian in the local test.
+The overview covers pending customer programs; activation and completed-program management are
+not implemented. A single 60-minute session costs 500 kr. and does not create a program or contract.
+Booking opens two Danish calendar days ahead, independently of the current time of day;
+all configured, available time slots on that date may be selected.
+Replacing a cancelled first booking with an eligible existing booking creates a new contract
+draft when the previous draft is available. The booking still requires review and the new draft
+requires approval. Older programs without a contract draft cannot create one through the admin
+overview.
+
 The local `npm run emulators` workflow enables explicitly marked adult and guardian test paths.
 It writes explicitly marked test records to the local emulator project, archives PDFs
 in the Storage emulator, and never activates the customer program. Health-consent choices are

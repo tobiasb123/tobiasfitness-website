@@ -11,6 +11,9 @@ export interface BookingBase {
   timePeriod: TimePeriod;
   service: string;
   serviceId?: string;
+  bookingKind?: 'program' | 'single';
+  programStartDate?: string;
+  singlePriceOre?: number;
   programSelection?: ProgramSelection;
   priceEstimate?: ProgramPrice;
   serviceDescription?: string;

@@ -225,18 +225,30 @@ describe('BookingComponent booking availability', () => {
     if (!specialService) {
       throw new Error('The special meeting service should be available');
     }
-    component.onServiceSelected(specialService);
+    const serviceButton = fixture.nativeElement.querySelector('.service-card') as HTMLButtonElement;
+    expect(serviceButton.type).toBe('button');
+    expect(serviceButton.getAttribute('aria-pressed')).toBe('false');
+    serviceButton.click();
     fixture.detectChanges();
+    expect(serviceButton.getAttribute('aria-pressed')).toBe('true');
     expect(fixture.nativeElement.querySelector('#service-description')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('#booking-program-months')).toBeNull();
     component.dateControl.setValue('2027-01-05');
     component.timeControl.setValue('09:00 - 10:00');
     component.goToSchedule();
     component.serviceDescriptionControl.setValue('   ');
+    component.goToSchedule();
+    fixture.detectChanges();
+    expect(component.currentStep()).toBe('service');
+    expect(fixture.nativeElement.querySelector('#service-description-error').textContent).toContain(
+      'Beskriv venligst',
+    );
     component.onSubmit(new Event('submit') as SubmitEvent);
     expect(newBooking).not.toHaveBeenCalled();
 
     component.serviceDescriptionControl.setValue('I need help with my training plan.');
+    component.goToSchedule();
+    expect(component.currentStep()).toBe('schedule');
     component.onSubmit(new Event('submit') as SubmitEvent);
     await vi.waitFor(() => expect(bookingFacade.newBooking).toHaveBeenCalledOnce());
     expect(newBooking).toHaveBeenCalledWith(
@@ -290,6 +302,9 @@ describe('BookingComponent booking availability', () => {
     component.dateControl.setValue('2027-01-05');
     component.timeControl.setValue('09:00 - 10:00');
     component.onSubmit(new Event('submit') as SubmitEvent);
+    expect(component.currentStep()).toBe('schedule');
+    expect(releaseBookingReservation).not.toHaveBeenCalled();
+    component.onSubmit(new Event('submit') as SubmitEvent);
     await vi.waitFor(() => expect(toast.open).toHaveBeenCalledWith('Booking fejlede', 'error'));
     fixture.detectChanges();
     expect(releaseBookingReservation).toHaveBeenCalledWith('reservation-3');
@@ -303,7 +318,7 @@ describe('BookingComponent booking availability', () => {
   it('shows and submits a standard price estimate for selected program preferences', async () => {
     vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     const newBooking = vi.fn().mockResolvedValue({
-      id: 'priced-booking', uid: profile.uid, date: '2027-01-05', timePeriod: availability.timePeriods[0],
+      id: 'priced-booking', uid: profile.uid, date: '2027-01-01', timePeriod: availability.timePeriods[0],
     });
     await TestBed.configureTestingModule({
       imports: [BookingComponent],
@@ -333,25 +348,102 @@ describe('BookingComponent booking availability', () => {
     component.onServiceSelected({
       id: 'training', title: 'Træning', time: '60 min.', price: '500 kr.', description: '', image: '',
     });
-    component.programMonthsControl.setValue(13);
+    fixture.detectChanges();
+    const monthsSlider = fixture.nativeElement.querySelector('#booking-program-months-slider') as HTMLInputElement;
+    const sessionsSlider = fixture.nativeElement.querySelector('#booking-program-sessions-slider') as HTMLInputElement;
+    const monthsInput = fixture.nativeElement.querySelector('#booking-program-months') as HTMLInputElement;
+    const sessionsInput = fixture.nativeElement.querySelector('#booking-program-sessions') as HTMLInputElement;
+    monthsSlider.value = '6';
+    monthsSlider.dispatchEvent(new Event('input'));
+    sessionsSlider.value = '3';
+    sessionsSlider.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(monthsInput.value).toBe('6');
+    expect(sessionsInput.value).toBe('3');
+    expect(component.programEstimate()?.sessions).toBe(72);
+    monthsInput.value = '13';
+    monthsInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(component.programEstimate()).toBeNull();
     component.goToSchedule();
     expect(component.currentStep()).toBe('service');
-    component.programMonthsControl.setValue(3);
-    component.sessionsPerWeekControl.setValue(2);
-    component.dateControl.setValue('2027-01-05');
+    monthsInput.value = '3';
+    monthsInput.dispatchEvent(new Event('input'));
+    sessionsInput.value = '2';
+    sessionsInput.dispatchEvent(new Event('input'));
+    component.programStartControl.setValue('2027-01-01');
+    component.dateControl.setValue('2027-01-01');
     component.timeControl.setValue('09:00 - 10:00');
     fixture.detectChanges();
+    expect(monthsSlider.value).toBe('3');
+    expect(sessionsSlider.value).toBe('2');
     expect(fixture.nativeElement.textContent).toContain('10.800,00');
     component.goToSchedule();
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('Du booker kun den første tid');
+    expect(fixture.nativeElement.querySelector('[aria-current="step"]').textContent).toContain('Dato og tid');
+    expect(fixture.nativeElement.querySelector('.selected-summary').textContent).toContain('Træning');
+    expect(fixture.nativeElement.textContent).toContain('Forløbet og aftalen oprettes som kladder');
     component.onSubmit(new Event('submit') as SubmitEvent);
     await vi.waitFor(() => expect(newBooking).toHaveBeenCalledOnce());
     expect(newBooking).toHaveBeenCalledWith(expect.objectContaining({
       serviceId: 'training',
+      bookingKind: 'program',
+      date: '2027-01-01',
+      programStartDate: '2027-01-01',
       programSelection: { months: 3, sessionsPerWeek: 2 },
       expectedPriceOre: 1080000,
     }));
+    fixture.destroy();
+    vi.restoreAllMocks();
+  });
+
+  it('books a single hour without creating program preferences', async () => {
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    const newBooking = vi.fn().mockResolvedValue({
+      id: 'single-booking', uid: profile.uid, date: '2027-01-05', timePeriod: availability.timePeriods[0],
+    });
+    await TestBed.configureTestingModule({
+      imports: [BookingComponent],
+      providers: [
+        provideRouter([]),
+        { provide: AuthFunctionsService, useValue: { currentUserProfile: signal(profile) } },
+        { provide: BookingFunctionsService, useValue: {
+          getBookingAvailability: vi.fn().mockResolvedValue(availability),
+          getBookedSlots: vi.fn().mockResolvedValue([]),
+          reserveBookingSlot: vi.fn().mockResolvedValue({ id: 'reservation-single' }),
+          newBooking,
+        } },
+        { provide: BookingFacade, useValue: { newBooking: vi.fn() } },
+        { provide: ServicesFacade, useValue: {
+          getServices: () => of([]), isLoadingServices: () => of(false), getLoadingServicesError: () => of(''),
+        } },
+        { provide: ToastService, useValue: { open: vi.fn() } },
+      ],
+    }).compileComponents();
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const fixture = TestBed.createComponent(BookingComponent);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    await vi.waitFor(() => expect(component.scheduleLoading()).toBe(false));
+    component.onServiceSelected({
+      id: 'training', title: 'Træning', time: '60 min.', price: '500 kr.', description: '', image: '',
+    });
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector('input[value="single"]') as HTMLInputElement).click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('En enkelttime koster 500 kr.');
+    expect(fixture.nativeElement.querySelector('#program-start')).toBeNull();
+    component.goToSchedule();
+    component.dateControl.setValue('2027-01-05');
+    component.timeControl.setValue('09:00 - 10:00');
+    fixture.detectChanges();
+    component.onSubmit(new Event('submit') as SubmitEvent);
+    await vi.waitFor(() => expect(newBooking).toHaveBeenCalledOnce());
+    const request = newBooking.mock.calls[0][0];
+    expect(request.bookingKind).toBe('single');
+    expect(request.expectedPriceOre).toBe(50000);
+    expect(request.programSelection).toBeUndefined();
+    expect(request.programStartDate).toBeUndefined();
     fixture.destroy();
     vi.restoreAllMocks();
   });
@@ -408,6 +500,7 @@ describe('BookingComponent booking availability', () => {
       component.serviceControl.setValue('Training');
       component.dateControl.setValue('2027-01-05');
       component.timeControl.setValue('09:00 - 10:00');
+      component.goToSchedule();
       component.onSubmit(new Event('submit') as SubmitEvent);
       await vi.waitFor(() => expect(component.isBooking()).toBe(false));
       fixture.detectChanges();

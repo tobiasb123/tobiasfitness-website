@@ -1,51 +1,121 @@
-<main class="booking-detail" aria-labelledby="booking-detail-title">
+<main class="booking-detail" aria-label="Bookingdetaljer">
   @if (loading()) {
-    <p role="status">Henter booking...</p>
+    <div class="state-card"><p role="status">Henter booking...</p></div>
   } @else if (error()) {
-    <p role="alert">{{ error() }}</p>
-    @if (isConfirmation()) {
-      <a routerLink="/account-management" fragment="bookings-section">Se mine bookinger</a>
-    }
-  } @else if (booking(); as item) {
-    <h1 #heading id="booking-detail-title" tabindex="-1">
-      {{ isConfirmation() && item.status === 'confirmed' ? 'Din booking er bekræftet!' : 'Bookingdetaljer' }}
-    </h1>
-    <dl>
-      <dt>Bookingreference</dt><dd>{{ item.id }}</dd>
-      <dt>Navn</dt><dd>{{ item.firstName }} {{ item.lastName }}</dd>
-      <dt>Service</dt><dd>{{ item.service }}</dd>
-      <dt>Dato</dt><dd>{{ formatDate(item.date) }}</dd>
-      <dt>Starttid</dt><dd>{{ item.timePeriod.start.hour }}:{{ item.timePeriod.start.minute }}</dd>
-      <dt>Sluttid</dt><dd>{{ item.timePeriod.end.hour }}:{{ item.timePeriod.end.minute }}</dd>
-      <dt>Status</dt><dd>{{ bookingStatusLabel(item.status) }}</dd>
-      <dt>Betalingsstatus</dt><dd>{{ paymentStatusLabel(item.paymentStatus) }}</dd>
-      @if (item.priceEstimate; as price) {
-        <dt>Forløbsønske</dt><dd>{{ price.months }} måned(er), {{ price.sessionsPerWeek }} træning(er) om ugen</dd>
-        <dt>Prisoverslag</dt><dd>{{ formatOre(price.totalPriceOre) }} kr. (ikke en indgået aftale)</dd>
-      }
-      @if (item.snapshot?.location) {
-        <dt>Lokation</dt><dd>{{ item.snapshot.location }}</dd>
-      }
-      @if (item.trainingProgramId) {
-        <dt>Træningsforløb</dt><dd>{{ item.trainingProgramId }}</dd>
-      }
-      @if (item.contractId) {
-        <dt>Kontrakt</dt><dd>{{ item.contractId }}</dd>
-      }
-    </dl>
-    <div class="actions">
+    <div class="state-card">
+      <p class="error-message" role="alert">{{ error() }}</p>
       @if (isConfirmation()) {
-        <a [routerLink]="['/profile/bookings', item.id]">Se min booking</a>
+        <a class="text-link" routerLink="/account-management" fragment="bookings-section">Se mine bookinger</a>
       }
-      @if (canCancel()) {
-        <button type="button" (click)="cancel()">Aflys booking</button>
-        <a [routerLink]="['/profile/bookings', item.id, 'reschedule']">Ombook booking</a>
-      }
-      @if (item.contractId) {
-        <a [routerLink]="['/profile/contracts', item.contractId]">Se kontrakt</a>
-      }
-      <a routerLink="/account-management" fragment="bookings-section">Tilbage til mine bookinger</a>
-      <a routerLink="/">Tilbage til forsiden</a>
     </div>
+  } @else if (booking(); as item) {
+    <article class="detail-card">
+      <header class="detail-header">
+        <div>
+          <p class="eyebrow">{{ isConfirmation() && item.status === 'confirmed' ? 'BOOKING GENNEMFØRT' : 'DIN BOOKING' }}</p>
+          <h1 #heading id="booking-detail-title" tabindex="-1">
+            @if (isConfirmation() && item.status === 'confirmed') {
+              Din booking er bekræftet!
+            } @else if (isConfirmation() && item.status === 'awaiting_guardian') {
+              Din booking afventer værge
+            } @else {
+              Bookingdetaljer
+            }
+          </h1>
+          <p class="header-description">
+            {{ isConfirmation() && item.status === 'confirmed'
+              ? 'Din tid er gemt. Her finder du alle oplysninger om din booking.'
+              : 'Her kan du se oplysningerne og den aktuelle status for din booking.' }}
+          </p>
+        </div>
+        <p class="status-badge" [class.status-confirmed]="item.status === 'confirmed'"
+          [class.status-cancelled]="item.status === 'cancelled'">
+          <span class="status-dot" aria-hidden="true"></span>{{ bookingStatusLabel(item.status) }}
+        </p>
+      </header>
+
+      <section class="appointment-card" aria-labelledby="appointment-heading">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">DIN AFTALE</p>
+            <h2 id="appointment-heading">Tid og sted</h2>
+          </div>
+        </div>
+        <dl class="appointment-grid">
+          <div>
+            <dt>Ydelse</dt>
+            <dd>{{ item.service }}</dd>
+          </div>
+          <div>
+            <dt>Dato</dt>
+            <dd>{{ formatDate(item.date) }}</dd>
+          </div>
+          <div>
+            <dt>Tidspunkt</dt>
+            <dd>{{ item.timePeriod.start.hour }}:{{ item.timePeriod.start.minute }} – {{ item.timePeriod.end.hour }}:{{ item.timePeriod.end.minute }}</dd>
+          </div>
+          <div>
+            <dt>Sted</dt>
+            <dd>{{ item.snapshot?.location || 'Østre Havnevej 11C, 4300 Holbæk' }}</dd>
+          </div>
+        </dl>
+      </section>
+
+      @if (item.priceEstimate; as price) {
+        <section class="price-card" aria-labelledby="price-heading">
+          <div class="price-heading">
+            <div>
+              <p class="eyebrow">DIT FORLØBSØNSKE</p>
+              <h2 id="price-heading">Prisoverslag</h2>
+            </div>
+            <strong class="price-amount">{{ formatOre(price.totalPriceOre) }} kr.</strong>
+          </div>
+          <p>{{ price.months }} måned(er) · {{ price.sessionsPerWeek }} træning(er) om ugen</p>
+          <p class="price-note">Dette er dit oprindelige vejledende prisoverslag, ikke en indgået aftale. Se aftalen for den aktuelle pris.</p>
+        </section>
+      } @else if (item.bookingKind === 'single' && item.singlePriceOre !== undefined) {
+        <section class="price-card" aria-labelledby="price-heading">
+          <div class="price-heading">
+            <div><p class="eyebrow">ENKELTTIME</p><h2 id="price-heading">Pris</h2></div>
+            <strong class="price-amount">{{ formatOre(item.singlePriceOre) }} kr.</strong>
+          </div>
+          <p>Enkelttimen opretter ikke en forløbsaftale.</p>
+        </section>
+      }
+
+      <section class="booking-info" aria-labelledby="booking-info-heading">
+        <h2 id="booking-info-heading">Bookingoplysninger</h2>
+        <dl class="info-grid">
+          <div><dt>Navn</dt><dd>{{ item.firstName }} {{ item.lastName }}</dd></div>
+          <div><dt>Bookingreference</dt><dd>{{ item.id }}</dd></div>
+          <div><dt>Betalingsstatus</dt><dd>{{ paymentStatusLabel(item.paymentStatus) }}</dd></div>
+          @if (item.trainingProgramId) {
+            <div><dt>Træningsforløb</dt><dd>{{ item.trainingProgramId }}</dd></div>
+          }
+          @if (item.contractId) {
+            <div><dt>Kontrakt</dt><dd>{{ item.contractId }}</dd></div>
+          }
+        </dl>
+      </section>
+
+      <nav class="actions" aria-label="Handlinger for booking">
+        <div class="primary-actions">
+          @if (isConfirmation()) {
+            <a class="button button-primary" [routerLink]="['/profile/bookings', item.id]">Se min booking</a>
+          }
+          @if (canCancel()) {
+            <a class="button button-secondary" [routerLink]="['/profile/bookings', item.id, 'reschedule']">Ombook booking</a>
+            <button class="button button-cancel" type="button" (click)="cancel()">Aflys booking</button>
+          }
+          @if (item.contractId) {
+            <a class="button button-secondary" [routerLink]="['/profile/contracts', item.contractId]">Se kontrakt</a>
+          }
+        </div>
+        <div class="navigation-links">
+          <a class="text-link" routerLink="/account-management" fragment="bookings-section">← Tilbage til mine bookinger</a>
+          <a class="text-link" routerLink="/">Til forsiden</a>
+        </div>
+      </nav>
+    </article>
   }
 </main>

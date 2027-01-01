@@ -11,6 +11,7 @@ export interface ContractSummary {
   sha256: string;
   testSigningAvailable?: boolean;
   guardianTestAvailable?: boolean;
+  adminApproved?: boolean;
   guardianTestArchiveAvailable?: boolean;
   testOnly?: boolean;
   testSigningAttempt?: { fullName: string; healthConsent: 'granted' | 'declined' };

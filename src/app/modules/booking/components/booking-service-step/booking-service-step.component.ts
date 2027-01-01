@@ -1,28 +1,17 @@
-import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
-import { NgOptimizedImage } from '@angular/common';
+import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import {
   isSpecialMeetingService as isSpecialMeetingServiceName,
   SPECIAL_MEETING_DESCRIPTION_MAX_LENGTH,
-  SPECIAL_MEETING_SERVICE,
 } from '@models/booking/booking-service';
 import { Service } from '@models/booking/interfaces';
 import { ProgramPrice } from '@models/booking/program-price';
 import { LoadingSpinnerComponent } from '../../../core/components/loading-spinner/loading-spinner.component';
 import { formatPriceOre } from '../../../core/helpers/format-price';
 
-const NO_SERVICE_SELECTED: Service = {
-  id: '',
-  title: 'Ingen service',
-  price: 'Pris: 0kr',
-  time: 'Tid: 0',
-  description: '',
-  image: '',
-};
-
 @Component({
   selector: 'app-booking-service-step',
-  imports: [LoadingSpinnerComponent, NgOptimizedImage, ReactiveFormsModule],
+  imports: [LoadingSpinnerComponent, ReactiveFormsModule],
   templateUrl: './booking-service-step.component.html',
   styleUrl: './booking-service-step.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -35,6 +24,8 @@ export class BookingServiceStepComponent {
   active = input(false);
   selectedService = input<Service | null>(null);
   descriptionControl = input.required<FormControl<string | null>>();
+  bookingKindControl = input.required<FormControl<'program' | 'single'>>();
+  programStartControl = input.required<FormControl<string>>();
   programMonthsControl = input.required<FormControl<number>>();
   sessionsPerWeekControl = input.required<FormControl<number>>();
   programEstimate = input<ProgramPrice | null>(null);
@@ -42,10 +33,8 @@ export class BookingServiceStepComponent {
   serviceSelected = output<Service>();
   nextRequested = output<void>();
 
-  overviewService = computed(() => this.selectedService() ?? NO_SERVICE_SELECTED);
   isSpecialMeetingService = isSpecialMeetingServiceName;
   descriptionMaxLength = SPECIAL_MEETING_DESCRIPTION_MAX_LENGTH;
-  specialMeetingService = SPECIAL_MEETING_SERVICE;
 
   isSelected(service: Service): boolean {
     return (

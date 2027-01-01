@@ -61,6 +61,8 @@ test('guardian test invitation and signature remain isolated and preserve pendin
     .use('/programs', programs.getMyPendingPrograms)
     .use('/admin-programs', programs.getPendingPrograms)
     .use('/revise', contracts.createProgramContractDraft)
+    .use('/approve', programs.approveProgramDraft)
+    .use('/edit-program', programs.reviseProgramDraft)
     .use('/replace', programs.replaceCancelledProgramBooking)
     .use('/book', bookingHandlers.newBooking)
     .use('/create-program', programs.createPendingProgram)
@@ -106,6 +108,7 @@ test('guardian test invitation and signature remain isolated and preserve pendin
     const price = calculateProgramPrice(3, 2, 0);
     const createdBooking = await request('book', customer.token, {
       date: '2090-01-02', timePeriod: period, service: 'Test', serviceId: service.id,
+      bookingKind: 'program', programStartDate: '2090-01-02',
       programSelection: { months: 3, sessionsPerWeek: 2 }, expectedPriceOre: price.totalPriceOre,
       reservationId: reservation.id, testGuardianPending: false, testGuardianContractId: 'spoofed',
     });
@@ -115,25 +118,27 @@ test('guardian test invitation and signature remain isolated and preserve pendin
     assert.equal(booked.testGuardianPending, true);
     assert.equal(booked.testGuardianContractId, undefined);
     const booking = db.collection('bookings').doc(booked.id);
-    const quote = db.collection('programPriceQuotes').doc();
-    await quote.create({ ...price, customerId: customer.uid, status: 'draft' });
-    const createdProgram = await request('create-program', admin.token, { quoteId: quote.id, bookingId: booking.id });
-    assert.equal(createdProgram.status, 200, await createdProgram.clone().text());
-    const programResult = await createdProgram.json();
-    assert.equal(programResult.linkedBookingStatus, 'awaiting_guardian');
-    assert.equal(programResult.testGuardianPending, true);
-    const program = db.collection('trainingPrograms').doc(programResult.id);
-    const draftResponse = await request('revise', admin.token, {
-      trainingProgramId: program.id, startDate: '2090-01-02', endDate: '2090-03-31',
-    });
-    assert.equal(draftResponse.status, 200, await draftResponse.clone().text());
-    const contract = db.collection('contracts').doc((await draftResponse.json()).id);
+    const program = db.collection('trainingPrograms').doc(booked.trainingProgramId);
+    const initialProgram = (await program.get()).data();
+    const contract = db.collection('contracts').doc(initialProgram.contractId);
     const text = (await contract.get()).data().acceptedDocumentText;
     const sha = createHash('sha256').update(text).digest('hex');
     const input = {
       contractId: contract.id, guardianName: 'Fiktiv Værge', guardianEmail: guardian.email,
       guardianPhone: '12345678', relation: 'Forælder', payer: 'guardian',
     };
+    assert.notEqual((await request('invite', customer.token, input)).status, 200);
+    assert.equal((await request('approve', customer.token, {
+      trainingProgramId: program.id, contractId: contract.id,
+    })).status, 403);
+    assert.equal((await request('approve', admin.token, {
+      trainingProgramId: program.id, contractId: contract.id,
+    })).status, 200);
+    const sameEmail = await request('invite', customer.token, {
+      ...input, guardianEmail: ` ${customer.email.toUpperCase()} `,
+    });
+    assert.equal(sameEmail.status, 400);
+    assert.match((await sameEmail.json()).message, /anden e-mailadresse end kunden/);
     assert.notEqual((await request('invite', customer.token, { ...input, payer: '' })).status, 200);
     assert.notEqual((await request('invite', other.token, input)).status, 200);
     delete process.env.CONTRACT_TEST_SIGNING;
@@ -387,6 +392,10 @@ test('guardian test invitation and signature remain isolated and preserve pendin
     assert.notEqual((await request('sign', guardian.token, signature)).status, 200);
     assert.equal((await db.collection('contractSignatures').doc(`${contract.id}-test-guardian`).get()).data().status,
       'test_signed');
+    assert.notEqual((await request('invite', customer.token, { ...input, contractId: revisedId })).status, 200);
+    assert.equal((await request('approve', admin.token, {
+      trainingProgramId: program.id, contractId: revisedId,
+    })).status, 200);
     const reissued = await request('invite', customer.token, { ...input, contractId: revisedId });
     assert.equal(reissued.status, 200, await reissued.clone().text());
     const newInvitation = (await reissued.json()).id;
@@ -419,6 +428,7 @@ test('guardian test invitation and signature remain isolated and preserve pendin
     const replacement = db.collection('bookings').doc();
     await replacement.create({
       uid: customer.uid, status: 'confirmed', serviceId: service.id, service: 'Test',
+      date: '2090-02-01',
       programSelection: { months: 3, sessionsPerWeek: 2 },
     });
     const replaced = await request('replace', admin.token, {
@@ -427,6 +437,43 @@ test('guardian test invitation and signature remain isolated and preserve pendin
     assert.equal(replaced.status, 200, await replaced.clone().text());
     assert.equal((await db.collection('contracts').doc(secondRevisedId).get()).data().status, 'superseded');
     assert.equal((await program.get()).data().firstBookingId, replacement.id);
+    assert.ok((await program.get()).data().contractId);
+
+    const anotherReservation = db.collection('bookingReservations').doc();
+    await anotherReservation.create({
+      customerId: customer.uid, date: '2090-01-09', startTime: '09:00', endTime: '10:00',
+      status: 'active', expiresAt: new Date(Date.now() + 60000).toISOString(),
+    });
+    const anotherResponse = await request('book', customer.token, {
+      date: '2090-01-09', timePeriod: period, service: 'Test', serviceId: service.id,
+      bookingKind: 'program', programStartDate: '2090-01-09',
+      programSelection: { months: 3, sessionsPerWeek: 2 }, expectedPriceOre: price.totalPriceOre,
+      reservationId: anotherReservation.id,
+    });
+    assert.equal(anotherResponse.status, 200, await anotherResponse.clone().text());
+    const another = await anotherResponse.json();
+    const anotherProgram = db.collection('trainingPrograms').doc(another.trainingProgramId);
+    const anotherContractId = (await anotherProgram.get()).data().contractId;
+    assert.equal((await request('approve', admin.token, {
+      trainingProgramId: anotherProgram.id, contractId: anotherContractId,
+    })).status, 200);
+    const initialInvitation = await request('invite', customer.token, { ...input, contractId: anotherContractId });
+    assert.equal(initialInvitation.status, 200, await initialInvitation.clone().text());
+    const invitationId = (await initialInvitation.json()).id;
+    const revisedProgram = await request('edit-program', admin.token, {
+      trainingProgramId: anotherProgram.id, contractId: anotherContractId, startDate: '2090-01-09',
+      months: 3, sessionsPerWeek: 2, discountBasisPoints: 500,
+    });
+    assert.equal(revisedProgram.status, 200, await revisedProgram.clone().text());
+    const newContractId = (await revisedProgram.json()).contractId;
+    assert.equal((await db.collection('contractInvitations').doc(invitationId).get()).data().status, 'superseded');
+    assert.equal((await db.collection('bookings').doc(another.id).get()).data().testGuardianContractId, undefined);
+    assert.equal((await anotherProgram.get()).data().approvedContractId, undefined);
+    assert.notEqual((await request('invite', customer.token, { ...input, contractId: newContractId })).status, 200);
+    assert.equal((await request('approve', admin.token, {
+      trainingProgramId: anotherProgram.id, contractId: newContractId,
+    })).status, 200);
+    assert.equal((await request('invite', customer.token, { ...input, contractId: newContractId })).status, 200);
     delete process.env.CONTRACT_TEST_SIGNING;
     assert.notEqual((await request('sign', guardian.token, signature)).status, 200);
   } finally {

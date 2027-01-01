@@ -1,5 +1,6 @@
 import { BookingAvailability, BookingDateBlock, TimePeriod } from './interfaces';
 import { BOOKING_TIME_OPTIONS } from './booking-time-options';
+import moment from 'moment-timezone';
 
 const parseTime = (value: string): { hour: string; minute: string } => {
   const [hour, minute] = value.split(':');
@@ -7,6 +8,10 @@ const parseTime = (value: string): { hour: string; minute: string } => {
 };
 
 export const DEFAULT_BLOCKED_DAYS = [3];
+
+export function earliestBookingDate(now?: Date): string {
+  return moment.tz(now ?? moment.now(), 'Europe/Copenhagen').add(2, 'days').format('YYYY-MM-DD');
+}
 
 export const DEFAULT_BOOKING_AVAILABILITY: BookingAvailability = {
   blockedDays: DEFAULT_BLOCKED_DAYS,

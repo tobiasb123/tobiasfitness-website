@@ -38,6 +38,31 @@ export class ContractComponent {
   readonly guardianMessage = signal('');
   readonly guardianNeedsSignIn = signal(false);
   readonly guardianSigned = signal(false);
+  readonly contractStatusLabel: Record<ContractSummary['status'], string> = {
+    draft: 'Kladde',
+    test_signing: 'Testunderskrift afventer PDF',
+    test_signed: 'Testunderskrevet',
+    test_awaiting_guardian: 'Afventer værgens testunderskrift',
+    test_guardian_signed: 'Værgens testunderskrift er gemt',
+    pending: 'Afventer',
+    signed: 'Underskrevet',
+    superseded: 'Erstattet',
+    cancelled: 'Annulleret',
+    awaiting_guardian: 'Afventer værge',
+  };
+  readonly consentTypeLabel: Record<ConsentSummary['type'], string> = {
+    health: 'Helbredsoplysninger',
+    image_video: 'Billeder og video',
+    guardian: 'Værge',
+    start_before_cooling_off: 'Opstart før fortrydelsesfrist',
+  };
+  readonly consentStatusLabel: Record<ConsentSummary['status'], string> = {
+    granted: 'Givet',
+    revoked: 'Tilbagekaldt',
+    test_granted: 'Ja (test)',
+    test_declined: 'Nej (test)',
+    test_revoked: 'Tilbagekaldt (test)',
+  };
   readonly minorTestChoiceForm = new FormGroup({
     choice: new FormControl<'granted' | 'declined' | ''>('', {
       nonNullable: true, validators: [Validators.required],

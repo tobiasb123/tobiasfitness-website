@@ -8,10 +8,17 @@ import { FirebaseService } from '@modules/firebase';
   imports: [RouterModule],
   templateUrl: './customer-programs.component.html',
   styles: [`
-    :host { display: block; width: 100%; color: #0f172a; }
-    article { border: 1px solid #cbd5e1; border-radius: 12px; margin: 1rem 0; padding: 1rem; }
-    article h2 { margin-top: 0; }
-    article a { display: inline-block; margin: 0.5rem 1rem 0.5rem 0; }
+    :host { display: block; width: 100%; color: #0f172a; line-height: 1.6; }
+    h3 { margin: 0 0 0.5rem; color: #0f172a; font-size: 1.2rem; }
+    article { border: 1px solid #cfe8ff; border-radius: 16px; margin: 1rem 0; padding: 1.25rem;
+      background: linear-gradient(135deg, #f8fbff, #e9f5ff); overflow-wrap: anywhere; }
+    article h4 { margin: 0 0 0.5rem; font-size: 1.1rem; }
+    article p { margin: 0.5rem 0; }
+    article a { display: inline-block; margin: 0.5rem 1rem 0.5rem 0; color: #1d4ed8; font-weight: 600; }
+    button { min-height: 44px; padding: 0.65rem 1rem; border: 1px solid #1d4ed8;
+      border-radius: 10px; background: #fff; color: #1e40af; font: inherit; font-weight: 600; cursor: pointer; }
+    button:disabled { border-color: #94a3b8; color: #475569; cursor: not-allowed; }
+    :is(a, button):focus-visible { outline: 3px solid #2563eb; outline-offset: 3px; }
   `],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

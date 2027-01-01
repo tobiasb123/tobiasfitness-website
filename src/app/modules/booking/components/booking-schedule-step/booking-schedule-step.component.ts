@@ -11,6 +11,7 @@ import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import {
   DEFAULT_BLOCKED_DAYS,
   dateBlockMatches,
+  earliestBookingDate,
   isDateBlocked,
   periodsOverlap,
 } from '@models/booking/booking-availability';
@@ -44,12 +45,14 @@ export class BookingScheduleStepComponent {
   blockedWeekdays = input<number[]>(DEFAULT_BLOCKED_DAYS);
   bookedSlots = input<BookedSlot[]>([]);
   dateBlocks = input<BookingDateBlock[]>([]);
+  programStart = input<string | null>(null);
+  programEnd = input<string | null>(null);
   dateControl = input.required<FormControl<string | null>>();
   timeControl = input.required<FormControl<string | null>>();
 
   readonly selectedDate = signal<string | null>(null);
 
-  private readonly minimumDateValue = this.toDateValue(this.addDays(new Date(), 2));
+  private readonly minimumDateValue = earliestBookingDate();
   readonly calendarOpen = signal(false);
   readonly calendarMonth = signal(this.monthStart(this.parseDateValue(this.minimumDateValue)));
   readonly weekDays = ['ma', 'ti', 'on', 'to', 'fr', 'lø', 'sø'];
@@ -136,6 +139,11 @@ export class BookingScheduleStepComponent {
     const selectedValue = this.dateControl().value;
     if (selectedValue) {
       this.calendarMonth.set(this.monthStart(this.parseDateValue(selectedValue)));
+    } else {
+      const start = this.programStart();
+      if (start && start >= this.minimumDateValue) {
+        this.calendarMonth.set(this.monthStart(this.parseDateValue(start)));
+      }
     }
 
     this.calendarOpen.set(true);
@@ -194,6 +202,8 @@ export class BookingScheduleStepComponent {
   }
 
   private buildCalendarDays(month: Date): CalendarDay[] {
+    const programStart = this.programStart();
+    const programEnd = this.programEnd();
     const firstOfMonth = new Date(month.getFullYear(), month.getMonth(), 1);
     const mondayOffset = (firstOfMonth.getDay() + 6) % 7;
     const gridStart = new Date(month.getFullYear(), month.getMonth(), 1 - mondayOffset);
@@ -213,6 +223,8 @@ export class BookingScheduleStepComponent {
         inCurrentMonth: date.getMonth() === month.getMonth(),
         disabled:
           value < this.minimumDateValue ||
+          (!!programStart && value < programStart) ||
+          (!!programEnd && value > programEnd) ||
           this.blockedWeekdays().includes(date.getDay()) ||
           this.dateBlocks().some(
             (block) => block.timePeriod === null && dateBlockMatches(value, block),
@@ -223,10 +235,6 @@ export class BookingScheduleStepComponent {
         }).format(date)}`,
       };
     });
-  }
-
-  private addDays(date: Date, days: number): Date {
-    return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
   }
 
   private monthStart(date: Date): Date {

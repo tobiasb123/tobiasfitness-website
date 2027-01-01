@@ -16,7 +16,7 @@ import {
   getDateBlocks,
   getTimePeriods as getTimePeriodsConfig,
 } from '../../shared/config/config.shared';
-import { isDateBlocked, periodsOverlap } from '../../../../models/booking/booking-availability';
+import { earliestBookingDate, isDateBlocked, periodsOverlap } from '../../../../models/booking/booking-availability';
 import { createAdminEndpoint, createAuthEndpoint, createPublicEndpoint } from '../../shared/http';
 import { getUser } from '../auth/common/auth.common';
 import { escapeMailText, sendMail } from '../mail/common/mail.common';
@@ -24,7 +24,7 @@ import {
   isSpecialMeetingService,
   SPECIAL_MEETING_DESCRIPTION_MAX_LENGTH,
 } from '../../../../models/booking/booking-service';
-import { calculateProgramPrice, isValidProgramSelection } from '../../../../models/booking/program-price';
+import { calculateProgramPrice, isValidProgramSelection, programEndDate } from '../../../../models/booking/program-price';
 import { commonGetBookings, commonGetServices } from './common/booking.common';
 import {
   createScheduledBooking,
@@ -38,6 +38,9 @@ import { calendarBookingMail } from './common/calendar-booking-mail.common';
 import { assertFeeFreeChange } from './common/booking-fee.common';
 import { markPendingProgramBookingReview } from '../customer-programs/common/pending-program-booking-review';
 import { isMinor, isTestSigningEnabled } from '../contracts/test-signing';
+import { CONTRACT_TEMPLATE } from '../contracts/contract-template';
+import { programContractText } from '../contracts/program-draft';
+import { createHash } from 'crypto';
 import moment = require('moment-timezone');
 
 const firestore = getFirestore();
@@ -54,7 +57,7 @@ const assertSelectableSlot = async (date: string, period: TimePeriod): Promise<v
     throw new HttpsError('invalid-argument', 'Dato eller tidsrum er ugyldigt');
   }
   const chosenDate = moment(date, 'YYYY-MM-DD', true);
-  if (chosenDate.isBefore(moment().startOf('day').add(2, 'days'))) {
+  if (date < earliestBookingDate()) {
     throw new HttpsError('out-of-range', 'Du kan tidligst booke 2 dage efter nuværende dato');
   }
   const [timePeriods, blockedDays, dateBlocks] = await Promise.all([
@@ -275,6 +278,16 @@ export const newBooking = createAuthEndpoint(async (req, res, user) => {
   delete bookingData.testGuardianPending;
   delete bookingData.testGuardianContractId;
   delete bookingData.priceEstimate;
+  delete bookingData.trainingProgramId;
+  delete bookingData.contractId;
+  delete bookingData.singlePriceOre;
+  delete bookingData.programStartDate;
+  delete bookingData.bookingKind;
+  delete bookingData.snapshot;
+  delete bookingData.paymentStatus;
+  delete bookingData.cancellationFeeOre;
+  delete bookingData.googleCalendarEventId;
+  let writeProgram: Parameters<typeof createScheduledBooking>[2];
   if (programSelection !== undefined) {
     const serviceId = typeof data.serviceId === 'string' ? data.serviceId.trim() : '';
     if (isSpecialMeeting || !serviceId || serviceId.includes('/') ||
@@ -294,6 +307,54 @@ export const newBooking = createAuthEndpoint(async (req, res, user) => {
     if (expectedPriceOre !== estimate.totalPriceOre) {
       throw new HttpsError('failed-precondition', 'Prisen har ændret sig. Gennemgå dit valg igen.');
     }
+    if (data.bookingKind !== undefined && data.bookingKind !== 'program') {
+      throw new HttpsError('invalid-argument', 'Bookingtypen passer ikke til forløbsvalget');
+    }
+    const startDate = typeof data.programStartDate === 'string' ? data.programStartDate : '';
+    const endDate = programEndDate(startDate, estimate.months);
+    if (!endDate || data.date < startDate || data.date > endDate) {
+      throw new HttpsError('invalid-argument', 'Den første booking skal ligge inden for forløbets periode');
+    }
+    const fullName = `${userProfile.firstName} ${userProfile.lastName}`.trim();
+    if (!fullName) throw new HttpsError('failed-precondition', 'Kundens navn mangler');
+    const programRef = firestore.collection('trainingPrograms').doc();
+    const quoteRef = firestore.collection('programPriceQuotes').doc();
+    const contractRef = firestore.collection('contracts').doc();
+    const now = new Date().toISOString();
+    const acceptedDocumentText = programContractText({
+      fullName,
+      dateOfBirth: userProfile.dateOfBirth ?? '',
+      email: user.email,
+      phoneNumber: userProfile.phoneNumber,
+      serviceName: service.title,
+      price: estimate,
+      startDate,
+      endDate,
+      contractId: contractRef.id,
+    });
+    writeProgram = (transaction, bookingId) => {
+      transaction.create(quoteRef, {
+        ...estimate, customerId: user.uid, status: 'draft', createdAt: now, createdBy: user.uid,
+        trainingProgramId: programRef.id,
+      });
+      transaction.create(programRef, {
+        customerId: user.uid, serviceId, serviceName: service.title, firstBookingId: bookingId,
+        quoteId: quoteRef.id, contractId: contractRef.id, priceSnapshot: estimate,
+        status: 'pending', kind: 'quote-draft-v1', priceStatus: 'proposed',
+        createdBy: user.uid, createdAt: now, updatedAt: now,
+      });
+      transaction.create(contractRef, {
+        customerId: user.uid, bookingId, trainingProgramId: programRef.id,
+        templateId: CONTRACT_TEMPLATE.id, templateVersion: CONTRACT_TEMPLATE.version,
+        status: 'draft', startDate, endDate, acceptedDocumentText,
+        sha256: createHash('sha256').update(acceptedDocumentText, 'utf8').digest('hex'),
+        createdBy: user.uid, createdAt: now, updatedAt: now,
+      });
+    };
+    bookingData.bookingKind = 'program';
+    bookingData.programStartDate = startDate;
+    bookingData.trainingProgramId = programRef.id;
+    bookingData.contractId = contractRef.id;
     bookingData.programSelection = {
       months: estimate.months,
       sessionsPerWeek: estimate.sessionsPerWeek,
@@ -303,6 +364,25 @@ export const newBooking = createAuthEndpoint(async (req, res, user) => {
       bookingData.status = 'awaiting_guardian';
       bookingData.testGuardianPending = true;
     }
+  } else if (data.bookingKind === 'single') {
+    if (isSpecialMeeting) throw new HttpsError('invalid-argument', 'Vælg en træningsydelse til enkelttimen');
+    const serviceId = typeof data.serviceId === 'string' ? data.serviceId.trim() : '';
+    if (!serviceId || serviceId.includes('/')) throw new HttpsError('invalid-argument', 'Vælg en gyldig ydelse');
+    const service = (await servicesCollection.doc(serviceId).get()).data();
+    if (!service || service.active === false || typeof service.title !== 'string' ||
+        isSpecialMeetingService(service.title) ||
+        (data.service !== service.title && data.service !== `${service.title} - ${service.time}`)) {
+      throw new HttpsError('failed-precondition', 'Den valgte ydelse er ikke tilgængelig');
+    }
+    const startMinutes = Number(data.timePeriod.start.hour) * 60 + Number(data.timePeriod.start.minute);
+    const endMinutes = Number(data.timePeriod.end.hour) * 60 + Number(data.timePeriod.end.minute);
+    if (endMinutes - startMinutes !== 60 || expectedPriceOre !== 50000) {
+      throw new HttpsError('invalid-argument', 'En enkelttime skal vare 60 minutter og koster 500 kr.');
+    }
+    bookingData.bookingKind = 'single';
+    bookingData.singlePriceOre = 50000;
+  } else if (data.bookingKind !== undefined) {
+    throw new HttpsError('invalid-argument', 'Bookingtypen er ugyldig');
   }
   if (isSpecialMeeting) {
     bookingData.serviceDescription = serviceDescription;
@@ -331,7 +411,7 @@ export const newBooking = createAuthEndpoint(async (req, res, user) => {
   const bookingDoc = await createScheduledBooking(bookingData, {
     id: reservationId,
     customerId: user.uid,
-  });
+  }, writeProgram);
   let notificationWarning: string | undefined;
   try {
     await sendMail(

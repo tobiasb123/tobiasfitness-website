@@ -1,7 +1,27 @@
-<div class="body">
-  <section class="account-section">
+<main class="body">
+  <header class="account-hero">
+    <div class="hero-content">
+      <p class="eyebrow">DIN KONTO · TBFITNESS</p>
+      <h1>Dit overblik</h1>
+      <p>Her finder du dine oplysninger, bookinger og aftaler samlet ét sted.</p>
+    </div>
+  </header>
+
+  <nav class="account-navigation" aria-label="Kontoens sektioner">
+    <a [routerLink]="[]" fragment="profile-section" queryParamsHandling="preserve">Profil</a>
+    <a [routerLink]="[]" fragment="bookings-section" queryParamsHandling="preserve">Bookinger</a>
+    <a [routerLink]="[]" fragment="programs-section" queryParamsHandling="preserve">Forløb og aftaler</a>
+    <a [routerLink]="[]" fragment="fees-section" queryParamsHandling="preserve">Betalinger</a>
+    <a [routerLink]="[]" fragment="booking-history" queryParamsHandling="preserve">Historik</a>
+  </nav>
+
+  <section class="account-section" id="profile-section" aria-labelledby="profile-heading" tabindex="-1">
     <div class="account-info">
-      <h1>Konto Information</h1>
+      <div class="section-heading">
+        <p class="eyebrow">DIN PROFIL</p>
+        <h2 id="profile-heading">Kontooplysninger</h2>
+        <p>Se og opdatér dine personlige oplysninger.</p>
+      </div>
       <form [formGroup]="formGroup" (submit)="onSubmit()">
         <div class="form-group">
           <div class="form-element">
@@ -16,7 +36,7 @@
         </div>
 
         <div class="form-element full">
-          <label for="email">Email</label>
+          <label for="email">E-mail</label>
           <input id="email" name="email" type="text" [formControl]="emailControl" />
         </div>
 
@@ -37,7 +57,7 @@
           </div>
 
           <div class="form-element">
-            <label for="address">Addresse</label>
+            <label for="address">Adresse</label>
             <input id="address" name="address" type="text" [formControl]="addressControl" />
           </div>
         </div>
@@ -61,38 +81,45 @@
 
         <button class="save-button" type="submit" [disabled]="isSavingProfile()">
           @if (isSavingProfile()) { <span class="action-spinner" aria-hidden="true"></span> }
-          {{ isSavingProfile() ? 'Gemmer…' : 'Gem' }}
+          {{ isSavingProfile() ? 'Gemmer…' : 'Gem oplysninger' }}
         </button>
         @if (isSavingProfile()) { <p class="loading-description" role="status">Gemmer dine oplysninger…</p> }
       </form>
     </div>
   </section>
 
-  @if (currentCustomerUid(); as customerId) {
-    <div class="account-section">
+  <section class="account-section" id="programs-section" aria-labelledby="programs-heading" tabindex="-1">
+    <div class="section-heading">
+      <p class="eyebrow">DIT FORLØB</p>
+      <h2 id="programs-heading">Forløb og aftaler</h2>
+      <p>Følg dine afventende forløb, og find dine aftaler og samtykker.</p>
+    </div>
+    @if (currentCustomerUid(); as customerId) {
       @if (guardianTestChoicesAvailable) {
-        <a routerLink="/profile/guardian-test-consents">Mine værgetestvalg</a>
+        <a class="guardian-choices-link" routerLink="/profile/guardian-test-consents">Se mine værgetestvalg</a>
       }
       <app-customer-programs [customerId]="customerId" />
-    </div>
-  }
-
-  <section class="account-section" aria-labelledby="contracts-heading">
-    <h1 id="contracts-heading">Mine aftaler</h1>
-    <a routerLink="/profile/contracts">Se dine aftaler og samtykker</a>
+    }
+    <section class="contracts-section" id="contracts-section" aria-labelledby="contracts-heading">
+      <h3 id="contracts-heading">Mine aftaler</h3>
+      <p>Find dine aftaler og se dine registrerede samtykker.</p>
+      <a class="action-link" routerLink="/profile/contracts">Se aftaler og samtykker <span aria-hidden="true">→</span></a>
+    </section>
   </section>
 
-  <section class="fees-section" id="fees-section" aria-labelledby="fees-heading">
+  <section class="fees-section" id="fees-section" aria-labelledby="fees-heading" tabindex="-1">
     <div class="section-heading">
-      <h1 id="fees-heading">Gebyrer og betalinger</h1>
-      <button type="button" (click)="loadFees()" [disabled]="feesLoading()">Opdatér</button>
+      <p class="eyebrow">ØKONOMI</p>
+      <h2 id="fees-heading">Gebyrer og betalinger</h2>
+      <p>Se registrerede gebyrer og månedlige betalinger.</p>
+      <button class="secondary-button" type="button" (click)="loadFees()" [disabled]="feesLoading()">Opdatér</button>
     </div>
     @if (feesLoading()) {
       <p role="status">Henter gebyrer og betalinger…</p>
     } @else if (feesError()) {
       <p role="alert">{{ feesError() }}</p>
     } @else {
-      <h2>Gebyrer</h2>
+      <h3>Gebyrer</h3>
       @if (!fees().length) {
         <p>Der er ingen registrerede gebyrer.</p>
       } @else {
@@ -105,7 +132,7 @@
           </article>
         }
       }
-      <h2>Månedlige betalinger</h2>
+      <h3>Månedlige betalinger</h3>
       @if (!payments().length) {
         <p>Der er ingen månedlige betalinger.</p>
       } @else {
@@ -120,12 +147,13 @@
     }
   </section>
 
-  <section class="bookings-section" id="bookings-section">
+  <section class="bookings-section" id="bookings-section" aria-labelledby="bookings-heading" tabindex="-1">
     <div class="section-heading">
-      <h1>Dine Tider</h1>
+      <p class="eyebrow">DINE BOOKINGER</p>
+      <h2 id="bookings-heading">Kommende tider</h2>
       <p>Her kan du få et hurtigt overblik over dine kommende bookinger.</p>
       <p>Ledige tider kan ændre sig. De kontrolleres igen, når du ombooker.</p>
-      <button type="button" (click)="loadRescheduleSchedule()"
+      <button class="secondary-button" type="button" (click)="loadRescheduleSchedule()"
         [disabled]="rescheduleScheduleLoading() || hasPendingBookingRequests()">
         Opdatér ledige tider
       </button>
@@ -141,28 +169,30 @@
         @for (booking of bookings(); track booking.id) {
           <article class="booking">
             <div class="booking-header">
-              <h2 id="service">{{ booking.service }}</h2>
-              <span class="booking-badge">Bekræftet</span>
+              <h3>{{ booking.service }}</h3>
+              <span class="booking-badge" [class.confirmed]="booking.status === 'confirmed'">{{ bookingStatusLabel(booking.status) }}</span>
             </div>
 
             <div class="booking-details">
               <div class="detail-item">
                 <span class="detail-label">Dato</span>
-                <span id="date" class="detail-value">{{ formatBookingDate(booking.date) }}</span>
+                <span class="detail-value">{{ formatBookingDate(booking.date) }}</span>
               </div>
 
               <div class="detail-item">
                 <span class="detail-label">Tid</span>
-                <span id="time" class="detail-value">
+                <span class="detail-value">
                   {{ booking.timePeriod.start.hour }}:{{ booking.timePeriod.start.minute }} -
                   {{ booking.timePeriod.end.hour }}:{{ booking.timePeriod.end.minute }}
                 </span>
               </div>
             </div>
 
-            <a [routerLink]="['/profile/bookings', booking.id]">Se booking</a>
+            <a class="text-link" [routerLink]="['/profile/bookings', booking.id]">Se booking →</a>
 
             <div class="reschedule-panel">
+              <h4>Ændr din booking</h4>
+              <p>Vælg en ny dato og tid, eller aflys din booking. Eventuelt gebyr vises, før du bekræfter.</p>
               <app-reschedule-calendar
                 [idPrefix]="'reschedule-date-' + booking.id"
                 [minimumDate]="minimumRescheduleDate()"
@@ -215,16 +245,21 @@
         <div class="empty-state">
           <h3>Ingen kommende tider</h3>
           <p>Du har ingen kommende bookinger. Book en tid, når du er klar.</p>
+          <a class="action-link" routerLink="/booking">Book en tid <span aria-hidden="true">→</span></a>
         </div>
       }
     </div>
   </section>
 
-  <section class="account-section" aria-labelledby="booking-history-title">
-    <h1 id="booking-history-title">Tidligere og aflyste bookinger</h1>
-    <h2>Tidligere</h2>
+  <section class="account-section history-section" id="booking-history" aria-labelledby="booking-history-title" tabindex="-1">
+    <div class="section-heading">
+      <p class="eyebrow">HISTORIK</p>
+      <h2 id="booking-history-title">Dine tidligere bookinger</h2>
+      <p>Se tidligere, aflyste og afventende bookinger.</p>
+    </div>
+    <h3>Tidligere</h3>
     @for (booking of previousBookings(); track booking.id) {
-      <article>
+      <article class="history-record">
         <strong>{{ booking.service }}</strong>
         <span>{{ formatBookingDate(booking.date) }}</span>
         <a [routerLink]="['/profile/bookings', booking.id]">Se booking</a>
@@ -232,9 +267,9 @@
     } @empty {
       <p>Ingen tidligere bookinger.</p>
     }
-    <h2>Aflyste</h2>
+    <h3>Aflyste</h3>
     @for (booking of cancelledBookings(); track booking.id) {
-      <article>
+      <article class="history-record">
         <strong>{{ booking.service }}</strong>
         <span>{{ formatBookingDate(booking.date) }}</span>
         <a [routerLink]="['/profile/bookings', booking.id]">Se booking</a>
@@ -243,11 +278,11 @@
       <p>Ingen aflyste bookinger.</p>
     }
     @if (pendingBookings().length) {
-      <h2>Afventer nødvendig handling</h2>
+      <h3>Afventer nødvendig handling</h3>
       @for (booking of pendingBookings(); track booking.id) {
-        <article>
+        <article class="history-record">
           <strong>{{ booking.service }}</strong>
-          <span>{{ booking.status }}</span>
+          <span>{{ bookingStatusLabel(booking.status) }}</span>
           <a [routerLink]="['/profile/bookings', booking.id]">Se booking</a>
         </article>
       }
@@ -257,4 +292,4 @@
   @if (isOwner()) {
     <app-progress-photos />
   }
-</div>
+</main>

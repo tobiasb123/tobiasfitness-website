@@ -1,10 +1,11 @@
-import { Component, input, signal } from '@angular/core';
+import { ViewportScroller } from '@angular/common';
+import { ApplicationRef, Component, input, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { UserProfile } from '@models/auth/interfaces';
 import { Booking } from '@models/booking/interfaces';
 import { AuthFunctionsService } from '@modules/auth';
 import { BehaviorSubject } from 'rxjs';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router, RouterOutlet, withInMemoryScrolling } from '@angular/router';
 import { vi } from 'vitest';
 import { BookingFacade, BookingFunctionsService } from '../booking';
 import moment from '../core/helpers/date-time';
@@ -16,6 +17,9 @@ import { CustomerProgramsComponent } from './customer-programs/customer-programs
 class CustomerProgramsStubComponent {
   readonly customerId = input.required<string>();
 }
+
+@Component({ selector: 'app-account-navigation-test', imports: [RouterOutlet], template: '<router-outlet />' })
+class AccountNavigationTestComponent {}
 
 describe('AccountManagementComponent bookings', () => {
   beforeEach(() => {
@@ -43,6 +47,77 @@ describe('AccountManagementComponent bookings', () => {
     phoneNumber: '',
     service: '',
     timePeriod: { start: { hour: '09', minute: '00' }, end: { hour: '10', minute: '00' } },
+  });
+
+  it('navigates to each account section, including repeated clicks on the same link', async () => {
+    await TestBed.configureTestingModule({
+      providers: [
+        provideRouter([
+          { path: 'account-management', component: AccountManagementComponent },
+          { path: 'profile/bookings', component: AccountManagementComponent },
+        ], withInMemoryScrolling({ anchorScrolling: 'enabled' })),
+        { provide: AuthFunctionsService, useValue: { currentUserProfile: signal(undefined) } },
+        { provide: BookingFacade, useValue: { getBookings: () => new BehaviorSubject([]) } },
+        {
+          provide: BookingFunctionsService,
+          useValue: {
+            getBookingAvailability: vi.fn().mockResolvedValue({ timePeriods: [], blockedDays: [], dateBlocks: [] }),
+            getBookedSlots: vi.fn().mockResolvedValue([]),
+            getMyFees: vi.fn().mockResolvedValue([]),
+            getMyPayments: vi.fn().mockResolvedValue([]),
+          },
+        },
+        { provide: ToastService, useValue: { open: vi.fn() } },
+      ],
+    }).compileComponents();
+
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    const root = document.createElement('div');
+    document.body.appendChild(root);
+    const rootRef = TestBed.inject(ApplicationRef).bootstrap(AccountNavigationTestComponent, root);
+    try {
+      const router = TestBed.inject(Router);
+      const scroller = TestBed.inject(ViewportScroller);
+      const scrollToAnchor = vi.spyOn(scroller, 'scrollToAnchor');
+      const sections = ['profile-section', 'bookings-section', 'programs-section', 'fees-section', 'booking-history'];
+      await router.navigateByUrl('/account-management?from=test');
+      rootRef.changeDetectorRef.detectChanges();
+      const links = root.querySelectorAll<HTMLAnchorElement>('.account-navigation a');
+
+      expect(links).toHaveLength(sections.length);
+      for (const [index, section] of sections.entries()) {
+        expect(links[index].getAttribute('href')).toBe(`/account-management?from=test#${section}`);
+        links[index].click();
+        await vi.waitFor(() => {
+          expect(router.url).toBe(`/account-management?from=test#${section}`);
+          expect(scrollToAnchor).toHaveBeenLastCalledWith(section);
+          expect(document.activeElement?.id).toBe(section);
+        });
+      }
+
+      scrollToAnchor.mockClear();
+      links[links.length - 1].click();
+      await vi.waitFor(() => {
+        expect(scrollToAnchor).toHaveBeenCalledWith('booking-history');
+        expect(document.activeElement?.id).toBe('booking-history');
+      });
+
+      await router.navigateByUrl('/profile/bookings?from=test');
+      rootRef.changeDetectorRef.detectChanges();
+      const bookingsLink = root.querySelector<HTMLAnchorElement>('.account-navigation a[fragment="bookings-section"]');
+      expect(bookingsLink?.getAttribute('href')).toBe('/profile/bookings?from=test#bookings-section');
+      scrollToAnchor.mockClear();
+      bookingsLink!.click();
+      await vi.waitFor(() => {
+        expect(router.url).toBe('/profile/bookings?from=test#bookings-section');
+        expect(scrollToAnchor).toHaveBeenLastCalledWith('bookings-section');
+        expect(document.activeElement?.id).toBe('bookings-section');
+      });
+    } finally {
+      rootRef.destroy();
+      root.remove();
+      scrollTo.mockRestore();
+    }
   });
 
   it('subscribes once, updates for profile changes and unsubscribes on destroy', async () => {
@@ -82,6 +157,10 @@ describe('AccountManagementComponent bookings', () => {
     currentUserProfile.set(profile);
     fixture.detectChanges();
 
+    const programsSection = fixture.nativeElement.querySelector('#programs-section');
+    expect(programsSection.querySelector('app-customer-programs')).not.toBeNull();
+    expect(programsSection.querySelector('#contracts-section a').getAttribute('href')).toBe('/profile/contracts');
+
     expect(fixture.componentInstance.bookings().map((item) => item.id)).toEqual([
       'earlier',
       'later',
@@ -99,6 +178,7 @@ describe('AccountManagementComponent bookings', () => {
     currentUserProfile.set(undefined);
     fixture.detectChanges();
     expect(fixture.componentInstance.bookings()).toEqual([]);
+    expect(fixture.nativeElement.querySelector('#contracts-section a')).not.toBeNull();
     expect(getBookings).toHaveBeenCalledTimes(1);
 
     fixture.destroy();
@@ -338,6 +418,9 @@ describe('AccountManagementComponent bookings', () => {
       component.updateRescheduleSelection(item, 'time', '11:00 - 12:00');
       const firstAttempt = component.sendRescheduleMail(item);
       fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.booking-badge').textContent).toContain('Afventer aftale');
+      expect(fixture.nativeElement.querySelector('.booking-badge').textContent).not.toContain('Bekræftet');
+      expect(fixture.nativeElement.querySelector('#booking-history').textContent).toContain('Afventer aftale');
       expect(fixture.nativeElement.querySelector('#reschedule-date-one').disabled).toBe(true);
       expect(fixture.nativeElement.querySelector('#reschedule-time-one').disabled).toBe(true);
       void component.sendRescheduleMail(item);

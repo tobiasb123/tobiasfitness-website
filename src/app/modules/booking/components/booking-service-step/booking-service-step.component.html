@@ -1,126 +1,127 @@
-<div id="service" class="service" [class.focus]="active()">
-  <div class="container">
+@if (active()) {
+  <section class="service-step" aria-labelledby="service-heading">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">01 / Vælg ydelse</p>
+        <h2 id="service-heading">Hvad vil du gerne booke?</h2>
+        <p>Vælg den mulighed, der passer bedst til dig. Du vælger dato og tidspunkt i næste trin.</p>
+      </div>
+    </div>
+
     @if (loading()) {
       <app-loading-spinner text="Indlæser ydelser..."></app-loading-spinner>
     }
-
     @if (error()) {
-      <p>{{ error() }}</p>
+      <p class="notice notice-error" role="alert">{{ error() }}</p>
     }
 
-    @for (service of services(); track service.id) {
-      <div
-        class="service-element service-options"
-        [class.selected]="isSelected(service)"
-        (click)="selectService(service)"
-      >
-        @if (service === specialMeetingService) {
-          <img
-            class="special-service-image"
-            [ngSrc]="service.image"
-            width="120"
-            height="60"
-            alt="Tobias Bastholm Fitness"
-          />
-        } @else if (service.image) {
-          <img [src]="service.image" [alt]="service.title" />
-        }
-        <label class="service-label">{{ service.title }}</label>
-        <label class="service-label">{{ service.time }}</label>
-        <div class="service-pricing">
-          @if (isSpecialMeetingService(service.title)) {
-            <label class="service-label">{{ service.price }}</label>
-            @if (discountedPrice(service); as salePrice) {
-              <div class="discount-price">
-                <strong>Tilbudspris: {{ salePrice }}</strong>
-                <span>{{ service.discountPercent }}% rabat</span>
-              </div>
-            }
-          } @else {
-            <label class="service-label">Pris beregnes efter valg af forløb</label>
-          }
-        </div>
-      </div>
-    }
+    <div class="service-grid" role="group" aria-label="Vælg ydelse">
+      @for (service of services(); track service.id) {
+        <button type="button" class="service-card" [class.selected]="isSelected(service)"
+          [attr.aria-pressed]="isSelected(service)" (click)="selectService(service)">
+          <span class="service-card-content">
+            <span class="service-topline"><span>Ydelse</span><span class="selection-indicator" aria-hidden="true">{{ isSelected(service) ? '✓' : '+' }}</span></span>
+            <strong>{{ service.title }}</strong>
+            <span class="service-time">{{ service.time }}</span>
+            <span class="service-price">
+              @if (isSpecialMeetingService(service.title)) {
+                {{ service.price }}
+                @if (discountedPrice(service); as salePrice) {
+                  <span class="discount-price">Tilbud: {{ salePrice }} · {{ service.discountPercent }}% rabat</span>
+                }
+              } @else {
+                Vælg forløb eller enkelttime
+              }
+            </span>
+          </span>
+        </button>
+      }
+    </div>
 
     @if (selectedService(); as service) {
-      @if (isSpecialMeetingService(service.title)) {
-        <div class="special-service-description">
-          <label for="service-description">Fortæl, hvad du ønsker og har brug for *</label>
-          <textarea
-            id="service-description"
-            [formControl]="descriptionControl()"
-            rows="4"
-            [attr.maxlength]="descriptionMaxLength"
-            required
-            [attr.aria-describedby]="
-              descriptionControl().invalid && descriptionControl().touched
-                ? 'service-description-hint service-description-error'
-                : 'service-description-hint'
-            "
-            [attr.aria-invalid]="
-              descriptionControl().invalid && descriptionControl().touched ? 'true' : null
-            "
-          ></textarea>
+      <div class="preferences">
+        @if (isSpecialMeetingService(service.title)) {
+          <div class="preferences-heading">
+            <p class="eyebrow">DIT MØDE</p>
+            <h3>Fortæl lidt om dit ønske</h3>
+            <p>Beskriv, hvad du ønsker hjælp til, så jeg kan forberede mødet.</p>
+          </div>
+          <label for="service-description">Dine ønsker og behov <span aria-hidden="true">*</span></label>
+          <textarea id="service-description" [formControl]="descriptionControl()" rows="4"
+            [attr.maxlength]="descriptionMaxLength" required
+            [attr.aria-describedby]="descriptionControl().invalid && descriptionControl().touched
+              ? 'service-description-hint service-description-error' : 'service-description-hint'"
+            [attr.aria-invalid]="descriptionControl().invalid && descriptionControl().touched ? 'true' : null"></textarea>
           <small id="service-description-hint">Beskriv dine ønsker og behov for mødet.</small>
-          @if (
-            (descriptionControl().hasError('required') ||
-              descriptionControl().hasError('pattern')) &&
-            descriptionControl().touched
-          ) {
-            <small id="service-description-error" role="alert">
-              *Beskriv venligst, hvad du ønsker og har brug for.
-            </small>
+          @if ((descriptionControl().hasError('required') || descriptionControl().hasError('pattern')) && descriptionControl().touched) {
+            <small id="service-description-error" class="field-error" role="alert">Beskriv venligst, hvad du ønsker og har brug for.</small>
           } @else if (descriptionControl().hasError('maxlength') && descriptionControl().touched) {
-            <small id="service-description-error" role="alert">
-              Beskrivelsen må højst være {{ descriptionMaxLength }} tegn.
-            </small>
-          }
-        </div>
-      } @else {
-        <div class="special-service-description">
-          <label for="booking-program-months">Ønsket antal måneder (1–12)</label>
-          <input id="booking-program-months" type="number" min="1" max="12" step="1" [formControl]="programMonthsControl()" required />
-          <label for="booking-program-sessions">Træninger pr. uge (1–4)</label>
-          <input id="booking-program-sessions" type="number" min="1" max="4" step="1" [formControl]="sessionsPerWeekControl()" required />
-          @if (programEstimate(); as price) {
-            <p>Prisoverslag: {{ formatOre(price.totalPriceOre) }} kr. for {{ price.sessions }} timer.</p>
-            <p>Forløbsrabat: {{ price.lengthDiscountBasisPoints / 100 }} % · Timepris: {{ formatOre(price.hourlyPriceOre) }} kr.</p>
-            <p>Månedsbeløb:
-              @for (amount of price.monthlyPaymentsOre; track $index) {
-                <span> {{ formatOre(amount) }} kr.{{ $last ? '' : ',' }}</span>
-              }
-            </p>
-            <small>Der regnes med 4 uger pr. måned. Du booker kun den første tid; forløb og aftale oprettes ikke endnu.</small>
-          } @else {
-            <p role="alert">Vælg et helt antal måneder fra 1 til 12 og træninger pr. uge fra 1 til 4.</p>
-          }
-        </div>
-      }
-    }
-
-    <button type="button" (click)="onNext()">Næste</button>
-  </div>
-
-  <div class="service-element service-overview">
-    @if (overviewService().title !== 'Ingen service') {
-      <label>{{ overviewService().title }}</label>
-      <label>{{ overviewService().time }}</label>
-      <div class="service-pricing">
-        @if (isSpecialMeetingService(overviewService().title)) {
-          <label>{{ overviewService().price }}</label>
-          @if (discountedPrice(overviewService()); as salePrice) {
-            <div class="discount-price">
-              <strong>Tilbudspris: {{ salePrice }}</strong>
-              <span>{{ overviewService().discountPercent }}% rabat</span>
-            </div>
+            <small id="service-description-error" class="field-error" role="alert">Beskrivelsen må højst være {{ descriptionMaxLength }} tegn.</small>
           }
         } @else {
-          <label>Pris beregnes efter valg af forløb</label>
+          <fieldset class="booking-kind">
+            <legend>Hvad vil du booke?</legend>
+            <label><input type="radio" name="booking-kind" [formControl]="bookingKindControl()" value="program" /> Et forløb</label>
+            <label><input type="radio" name="booking-kind" [formControl]="bookingKindControl()" value="single" /> En enkelttime · 500 kr.</label>
+          </fieldset>
+          @if (bookingKindControl().value === 'program') {
+          <div class="preferences-heading">
+            <p class="eyebrow">DIT FORLØBSØNSKE</p>
+            <h3>Hvordan vil du gerne træne?</h3>
+            <p>Brug skyderne eller skriv et tal for at se et uforpligtende prisoverslag.</p>
+          </div>
+          <div class="program-start">
+            <label for="program-start">Forløbets startdato</label>
+            <input id="program-start" type="date" [formControl]="programStartControl()" required />
+            @if (programStartControl().touched && !programStartControl().value) {
+              <small class="field-error" role="alert">Vælg forløbets startdato.</small>
+            }
+          </div>
+          <div class="preference-fields">
+            <div class="preference-field">
+              <div class="preference-header">
+                <label for="booking-program-months">Antal måneder</label>
+                <input id="booking-program-months" type="number" min="1" max="12" step="1" [formControl]="programMonthsControl()" required />
+              </div>
+              <input #monthsSlider id="booking-program-months-slider" type="range" min="1" max="12" step="1"
+                aria-label="Antal måneder, skyder" [value]="programMonthsControl().value"
+                (input)="programMonthsControl().setValue(+monthsSlider.value)" />
+              <div class="range-limits" aria-hidden="true"><span>1 måned</span><span>12 måneder</span></div>
+            </div>
+            <div class="preference-field">
+              <div class="preference-header">
+                <label for="booking-program-sessions">Træninger pr. uge</label>
+                <input id="booking-program-sessions" type="number" min="1" max="4" step="1" [formControl]="sessionsPerWeekControl()" required />
+              </div>
+              <input #sessionsSlider id="booking-program-sessions-slider" type="range" min="1" max="4" step="1"
+                aria-label="Træninger pr. uge, skyder" [value]="sessionsPerWeekControl().value"
+                (input)="sessionsPerWeekControl().setValue(+sessionsSlider.value)" />
+              <div class="range-limits" aria-hidden="true"><span>1 træning</span><span>4 træninger</span></div>
+            </div>
+          </div>
+          @if (programEstimate(); as price) {
+            <div class="estimate">
+              <div><span>Vejledende samlet pris</span><strong>{{ formatOre(price.totalPriceOre) }} kr.</strong></div>
+              <p>{{ price.sessions }} timer · {{ price.lengthDiscountBasisPoints / 100 }} % forløbsrabat · {{ formatOre(price.hourlyPriceOre) }} kr. pr. time</p>
+              <p>Månedsbeløb:
+                @for (amount of price.monthlyPaymentsOre; track $index) {
+                  <span> {{ formatOre(amount) }} kr.{{ $last ? '' : ',' }}</span>
+                }
+              </p>
+              <small>Der regnes med 4 uger pr. måned. Forløb og aftale oprettes som kladder og afventer godkendelse.</small>
+            </div>
+          } @else {
+            <p class="field-error" role="alert">Vælg et helt antal måneder fra 1 til 12 og træninger pr. uge fra 1 til 4.</p>
+          }
+          } @else {
+            <p>En enkelttime koster 500 kr. og opretter ikke et forløb eller en kontrakt.</p>
+          }
         }
       </div>
-    } @else {
-      <label>{{ overviewService().title }}</label>
     }
-  </div>
-</div>
+    <div class="step-actions">
+      <p>Du kan gennemgå dit valg, før du booker.</p>
+      <button class="primary-button" type="button" (click)="onNext()">Vælg dato og tid <span aria-hidden="true">→</span></button>
+    </div>
+  </section>
+}

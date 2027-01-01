@@ -7,12 +7,15 @@ import { ContractService, GuardianTestHealthChoice } from './services/contract.s
   selector: 'app-guardian-test-consents',
   imports: [RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  styleUrl: './contract.component.scss',
   template: `
-    <main>
-      <h1>Værgens testvalg om helbredsoplysninger</h1>
-      <p>Kun fiktive testdata. Valget er særskilt fra kundens valg og afgør ikke juridisk gyldighed.
-        Indtast ingen helbredsoplysninger. Testvalget ændrer ikke den arkiverede PDF og aktiverer ikke forløbet.</p>
-      <a routerLink="/profile">Tilbage til konto</a>
+    <main class="contract-page">
+      <section class="contract-card" aria-labelledby="guardian-choices-heading">
+      <a class="back-link" routerLink="/account-management">← Tilbage til konto</a>
+      <h1 id="guardian-choices-heading">Værgens testvalg</h1>
+      <p class="page-intro">Her kan du se og ændre dine egne testvalg om helbredsoplysninger.</p>
+      <p class="draft-note">TESTMILJØ: Brug kun fiktive data, og indtast ingen helbredsoplysninger.
+        Dit valg er uafhængigt af kundens og afgør ikke juridisk gyldighed. Det ændrer ikke PDF'en eller aktiverer forløbet.</p>
       @if (loading()) {
         <p role="status">Henter testvalg...</p>
       } @else if (error()) {
@@ -21,10 +24,11 @@ import { ContractService, GuardianTestHealthChoice } from './services/contract.s
         <p>Du har ingen underskrevne værgetestaftaler.</p>
       }
       @for (item of choices(); track item.contractId) {
-        <section>
-          <h2>Testaftale {{ item.contractId }}</h2>
-          @if (item.contractStatus === 'superseded') { <p>Aftalen er erstattet.</p> }
-          <p>Dit testvalg: {{ statusLabel(item.status) }}</p>
+        <section class="choice-card" [attr.aria-labelledby]="'choice-title-' + item.contractId">
+          <h2 [id]="'choice-title-' + item.contractId">Testaftale</h2>
+          <p class="contract-meta">Aftale-ID: {{ item.contractId }}</p>
+          @if (item.contractStatus === 'superseded') { <p class="draft-note">Aftalen er erstattet. Du kan stadig tilbagekalde et tidligere ja.</p> }
+          <p class="choice-summary">Dit testvalg: <strong>{{ statusLabel(item.status) }}</strong></p>
           @if (item.contractStatus === 'test_guardian_signed') {
             <fieldset [disabled]="saving()">
               <legend>Vælg særskilt testvalg</legend>
@@ -51,6 +55,7 @@ import { ContractService, GuardianTestHealthChoice } from './services/contract.s
       }
       @if (saveError()) { <p role="alert">{{ saveError() }}</p> }
       @if (message()) { <p role="status">{{ message() }}</p> }
+      </section>
     </main>
   `,
 })

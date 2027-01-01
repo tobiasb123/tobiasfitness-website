@@ -1,10 +1,14 @@
-<div id="time-period" class="time-period" [class.focus]="active()">
-  <h2>Dato & Tid</h2>
-  <small>Du kan ikke vælge blokerede dage og kan tidligst vælge 2 dage efter i dag.</small>
+@if (active()) {
+<section id="time-period" class="time-period" aria-labelledby="schedule-heading">
+  <div class="schedule-heading">
+    <p class="eyebrow">02 / VÆLG TID</p>
+    <h2 id="schedule-heading">Hvornår passer det dig?</h2>
+    <p>Vælg først en dato, og se derefter de ledige tider. Du kan booke fra og med datoen to dage fra i dag, uanset klokkeslættet.</p>
+  </div>
 
   <div class="form-element">
-    <span class="field-label" id="date-label">Start Dato*</span>
-    <div class="date-picker" (keydown.escape)="closeCalendar()">
+    <span class="field-label" id="date-label">Vælg dato</span>
+    <div class="date-picker" (keydown.escape)="closeCalendar(); dateButton.focus()">
       <button
         #dateButton
         id="date"
@@ -12,7 +16,7 @@
         type="button"
         [disabled]="isBooking()"
         [class.invalid]="dateControl().invalid && dateControl().touched"
-        aria-labelledby="date-label"
+        [attr.aria-label]="selectedDateLabel() ? 'Valgt dato: ' + selectedDateLabel() + '. Skift dato' : 'Vælg dato'"
         aria-haspopup="dialog"
         [attr.aria-expanded]="calendarOpen()"
         aria-controls="booking-calendar"
@@ -90,12 +94,12 @@
     </div>
 
     @if (dateControl().invalid && dateControl().touched) {
-      <small>*Start Dato er påkrævet.</small>
+      <small class="field-error" role="alert">Vælg en dato.</small>
     }
   </div>
 
   <div class="form-element">
-    <span class="field-label" id="time-label">Ønsket Tid*</span>
+    <span class="field-label" id="time-label">Vælg tidspunkt</span>
     @if (selectedDate()) {
       @if (availableTimeOptions().length) {
         <div id="booking-times" class="time-options" role="group" aria-labelledby="time-label">
@@ -120,25 +124,22 @@
     }
 
     @if (timeControl().invalid && timeControl().touched) {
-      <small>*Ønsket Tid er påkrævet.</small>
+      <small class="field-error" role="alert">Vælg et tidspunkt.</small>
     }
   </div>
 
   @if (showButtonGroup()) {
     <div class="button-group">
+      <button class="back-button" type="button" [disabled]="isBooking()" (click)="onBack()">← Tilbage til ydelse</button>
       <button id="submit-button" type="submit" [disabled]="isBooking()">
         @if (isBooking()) { <span class="action-spinner" aria-hidden="true"></span> }
-        {{ isBooking() ? 'Booker tid…' : 'Book Tid' }}
+        {{ isBooking() ? 'Booker tid…' : 'Bekræft booking' }}
       </button>
-      <button type="button" [disabled]="isBooking()" (click)="onBack()">Tilbage</button>
     </div>
     @if (isBooking()) {
       <p class="loading-description" role="status">Booker din tid…</p>
     }
   }
 
-  <div class="time-period-overview">
-    <label>Start Dato: {{ dateControl().value }}</label>
-    <label>Ønsket Tid: {{ timeControl().value }}</label>
-  </div>
-</div>
+</section>
+}

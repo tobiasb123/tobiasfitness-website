@@ -7,6 +7,9 @@
       </h2>
       <p>Bookingreference: {{ booking.id }}</p>
       <p>{{ booking.service }} · {{ booking.date }} · {{ booking.timePeriod.start.hour }}:{{ booking.timePeriod.start.minute }}–{{ booking.timePeriod.end.hour }}:{{ booking.timePeriod.end.minute }}</p>
+      @if (booking.status === 'awaiting_guardian') {
+        <p>Bookingen er ikke endeligt bekræftet. Den afventer værgens underskrift i testmiljøet.</p>
+      }
       @if (navigationError()) {
         <p role="alert">{{ navigationError() }}</p>
       }
@@ -22,7 +25,27 @@
       <a routerLink="/account-management" fragment="bookings-section">Se mine bookinger</a>
     </section>
   } @else {
-  <form [formGroup]="formGroup" (submit)="onSubmit($event)">
+  <div class="booking-shell">
+  <nav class="stepper" aria-label="Bookingens trin">
+    <ol>
+      <li [class.current]="currentStep() === 'service'" [attr.aria-current]="currentStep() === 'service' ? 'step' : null">
+        <span class="step-number">01</span><span><strong>Ydelse</strong><small>Vælg hvad du vil booke</small></span>
+      </li>
+      <li [class.current]="currentStep() === 'schedule'" [attr.aria-current]="currentStep() === 'schedule' ? 'step' : null">
+        <span class="step-number">02</span><span><strong>Dato og tid</strong><small>Find en ledig tid</small></span>
+      </li>
+    </ol>
+  </nav>
+  <form #stepForm tabindex="-1" [attr.aria-label]="currentStep() === 'service' ? 'Trin 1: Vælg ydelse' : 'Trin 2: Vælg dato og tid'"
+    [formGroup]="formGroup" (submit)="onSubmit($event)">
+    @if (currentStep() === 'schedule') {
+      @if (selectedService(); as service) {
+        <div class="selected-summary">
+          <div><span>VALGT YDELSE</span><strong>{{ service.title }}</strong><small>{{ service.time }}</small></div>
+          <button type="button" [disabled]="isBooking()" (click)="goToService()">Rediger <span class="sr-only">ydelse</span></button>
+        </div>
+      }
+    }
     <app-booking-service-step
       [services]="serviceFormComponents()"
       [loading]="servicesLoading()"
@@ -30,6 +53,8 @@
       [active]="currentStep() === 'service'"
       [selectedService]="selectedService()"
       [descriptionControl]="serviceDescriptionControl"
+      [bookingKindControl]="bookingKindControl"
+      [programStartControl]="programStartControl"
       [programMonthsControl]="programMonthsControl"
       [sessionsPerWeekControl]="sessionsPerWeekControl"
       [programEstimate]="programEstimate()"
@@ -50,17 +75,25 @@
     @if (!scheduleLoading() && !scheduleError()) {
       @if (currentStep() === 'schedule' && showProgramSelection()) {
         @if (programEstimate(); as price) {
-          <section aria-label="Forløbsønsker og prisoverslag">
-            <p>Forløbsønske: {{ price.months }} måned(er), {{ price.sessionsPerWeek }} træning(er) om ugen.</p>
-            <p>Prisoverslag: {{ formatOre(price.totalPriceOre) }} kr. · Forløbsrabat: {{ price.lengthDiscountBasisPoints / 100 }} %.</p>
-            <p>Du booker kun den første tid. Prisoverslaget opretter ikke et forløb eller en aftale.</p>
+          <section class="estimate-summary" aria-label="Forløbsønsker og prisoverslag">
+            <div><span>DIT FORLØBSØNSKE</span><strong>{{ price.months }} måned(er) · {{ price.sessionsPerWeek }} træning(er) om ugen</strong></div>
+            <div><span>VEJLEDENDE PRIS</span><strong>{{ formatOre(price.totalPriceOre) }} kr.</strong></div>
+            <p>Første booking kan ligge på startdatoen eller senere i forløbsperioden, hvis der er en ledig tid. Du kan booke fra og med datoen to dage fra i dag, uanset klokkeslættet. Forløbet og aftalen oprettes som kladder og afventer godkendelse.</p>
           </section>
         }
+      } @else if (currentStep() === 'schedule' && isSingleTraining()) {
+        <section class="estimate-summary" aria-label="Enkelttime og pris">
+          <div><span>DIT VALG</span><strong>En enkelttime</strong></div>
+          <div><span>PRIS</span><strong>500 kr.</strong></div>
+          <p>Der oprettes ikke et forløb eller en kontrakt.</p>
+        </section>
       }
       <app-booking-schedule-step
         [active]="currentStep() === 'schedule'"
         [showButtonGroup]="showButtonGroup()"
-        [hourOptions]="hourOptions()"
+        [hourOptions]="selectableHourOptions()"
+        [programStart]="showProgramSelection() ? programStartControl.value : null"
+        [programEnd]="showProgramSelection() ? programEnd() : null"
         [blockedWeekdays]="blockedDays()"
         [dateBlocks]="dateBlocks()"
         [bookedSlots]="bookedSlots()"
@@ -71,5 +104,6 @@
       ></app-booking-schedule-step>
     }
   </form>
+  </div>
   }
 </div>

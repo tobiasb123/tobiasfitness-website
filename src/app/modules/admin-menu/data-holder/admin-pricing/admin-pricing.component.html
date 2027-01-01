@@ -1,65 +1,84 @@
 <section class="pricing-view" aria-labelledby="pricing-heading">
-  <h2 id="pricing-heading">Pristilbud</h2>
-  <p>Gem et prisudkast til en kunde. Udkastet er ikke accepteret og bruges ikke til gebyrer eller betalinger.</p>
-  <form [formGroup]="form" (ngSubmit)="create()" class="pricing-form">
-    <label for="price-customer">Kunde</label>
-    <select id="price-customer" [formControl]="customerId" required>
-      <option value="">Vælg kunde</option>
-      @for (profile of profiles(); track profile.uid) {
-        <option [value]="profile.uid">{{ profile.firstName }} {{ profile.lastName }} · {{ profile.email }}</option>
-      }
-    </select>
-    <label for="price-months">Antal måneder (1–12)</label>
-    <input id="price-months" type="number" min="1" max="12" step="1" [formControl]="months" required />
-    <label for="price-sessions">Træninger pr. uge (1–4)</label>
-    <input id="price-sessions" type="number" min="1" max="4" step="1" [formControl]="sessionsPerWeek" required />
-    <label for="price-discount">Individuel rabat i procent</label>
-    <input id="price-discount" type="number" min="0" max="100" step="0.01" [formControl]="discount" required />
-    @if (preview(); as price) {
-      <p>Samlet pris: {{ formatOre(price.totalPriceOre) }} kr. · {{ price.sessions }} timer · Forløbsrabat: {{ price.lengthDiscountBasisPoints / 100 }} %</p>
-      <p>Timepris: {{ formatOre(price.hourlyPriceOre) }} kr.</p>
-    }
-    <button type="submit" [disabled]="saving() || loading() || !loaded()">Gem priskladde</button>
-  </form>
+  <h2 id="pricing-heading">Forløb og aftaler</h2>
+  <p>Nye forløb og kladder oprettes automatisk, når kunden booker. Her kan du gennemgå og godkende dem.</p>
   @if (error()) { <p role="alert">{{ error() }}</p> }
   @if (!loading() && !loaded()) {
     <button type="button" (click)="load()">Prøv at hente igen</button>
   }
   @if (success()) { <p role="status">{{ success() }}</p> }
-  <h3>Opret afventende kundeforløb</h3>
-  <p>Vælg en priskladde og kundens første booking med samme antal måneder og ugentlige træninger. Forløbet aktiveres ikke, og prisen er ikke accepteret.</p>
-  <form [formGroup]="programForm" (ngSubmit)="createProgram()" class="pricing-form">
-    <label for="program-quote">Priskladde</label>
-    <select id="program-quote" [formControl]="quoteId" required>
-      <option value="">Vælg priskladde</option>
-      @for (quote of availableQuotes(); track quote.id) {
-        <option [value]="quote.id">{{ customerName(quote.customerId) }} · {{ quote.months }} måned(er) · {{ formatOre(quote.totalPriceOre) }} kr.</option>
-      }
-    </select>
-    <label for="program-booking">Første booking</label>
-    <select id="program-booking" [formControl]="bookingId" required>
-      <option value="">Vælg booking</option>
-      @for (booking of matchingBookings(); track booking.id) {
-        <option [value]="booking.id">{{ booking.date }} · {{ booking.timePeriod.start.hour }}:{{ booking.timePeriod.start.minute }} · {{ booking.service }}</option>
-      }
-    </select>
-    @if (quoteId.value && !matchingBookings().length) {
-      <p>Ingen bekræftet booking passer til priskladden.</p>
-    }
-    <button type="submit" [disabled]="saving() || loading() || !loaded()">Opret afventende forløb</button>
-  </form>
-  <h3>Afventende kundeforløb</h3>
-  <p>Bookingstatus viser seneste hentning. Opdatér for at kontrollere ændringer.</p>
-  <button type="button" (click)="load()" [disabled]="loading() || saving()">Opdatér forløb</button>
-  @if (!loading() && !programs().length && !error()) {
-    <p>Der er ingen afventende forløb.</p>
+  <div class="overview-grid">
+    <section class="overview-panel programs-panel" aria-labelledby="programs-heading">
+      <header class="panel-header">
+        <div>
+          <p class="panel-eyebrow">Overblik</p>
+          <h3 id="programs-heading">Afventende kundeforløb</h3>
+          <p>Gennemgå forløb, aftaler og godkendelser.</p>
+        </div>
+        @if (loaded() && !loading()) {
+          <span class="panel-count">{{ programs().length }} forløb</span>
+        }
+      </header>
+      <div class="panel-toolbar">
+        <div class="sort-control">
+          <label for="program-sort">Sortér efter</label>
+          <select id="program-sort" [formControl]="sortControl">
+            <option value="booking">Første booking</option>
+            <option value="start">Startdato</option>
+            <option value="end">Slutdato</option>
+            <option value="customer">Kundenavn</option>
+          </select>
+        </div>
+        <button type="button" (click)="load()" [disabled]="loading() || saving()">Opdatér forløb</button>
+      </div>
+      <p class="panel-note">Bookingstatus viser seneste hentning.</p>
+  @if (loading()) {
+    <p class="empty-state" role="status">Henter forløb…</p>
+  } @else if (!programs().length && !error()) {
+    <p class="empty-state">Der er ingen afventende forløb.</p>
   }
-  @for (program of programs(); track program.id) {
+  @for (program of sortedPrograms(); track program.id) {
     <article class="quote">
       <h4>{{ customerName(program.customerId) }} · {{ program.serviceName }}</h4>
       <p>{{ program.priceSnapshot.months }} måned(er) · {{ program.priceSnapshot.sessionsPerWeek }} træning(er) pr. uge</p>
-      <p>Foreslået samlet pris: {{ formatOre(program.priceSnapshot.totalPriceOre) }} kr.</p>
+      <p class="quote-price">Foreslået samlet pris: {{ formatOre(program.priceSnapshot.totalPriceOre) }} kr.</p>
       <p>Afventer aftale og aktivering. Ingen betaling er oprettet.</p>
+      @if (program.firstBookingDate) { <p>Første booking: {{ program.firstBookingDate }}</p> }
+      @if (program.contractPreview; as preview) {
+        <details class="contract-preview">
+          <summary>Læs aftalen</summary>
+          <pre>{{ preview }}</pre>
+        </details>
+      }
+      @if (program.contractId && program.contractDraft &&
+           (!program.testContractStatus || program.testContractStatus === 'test_awaiting_guardian')) {
+        <p>{{ program.approvedContractId === program.contractId ? 'Kladde godkendt' : 'Afventer din godkendelse' }}</p>
+        <div class="program-actions">
+          <button type="button" [disabled]="saving() || !!program.bookingReviewRequired" (click)="beginEdit(program)">Redigér forløb og rabat</button>
+          <button type="button"
+            [disabled]="saving() || !!program.bookingReviewRequired || !!program.testContractStatus || program.approvedContractId === program.contractId"
+            (click)="approveProgram(program)">Godkend kladde</button>
+        </div>
+        @if (editingProgramId() === program.id) {
+          <form [formGroup]="editForm" (ngSubmit)="saveProgramEdit(program)" class="pricing-form">
+            <label [for]="'edit-start-' + program.id">Startdato</label>
+            <input [id]="'edit-start-' + program.id" type="date" formControlName="startDate" required />
+            <label [for]="'edit-months-' + program.id">Antal måneder (1–12)</label>
+            <input [id]="'edit-months-' + program.id" type="number" min="1" max="12" step="1" formControlName="months" required />
+            <label [for]="'edit-sessions-' + program.id">Træninger pr. uge (1–4)</label>
+            <input [id]="'edit-sessions-' + program.id" type="number" min="1" max="4" step="1" formControlName="sessionsPerWeek" required />
+            <label [for]="'edit-discount-' + program.id">Individuel rabat i procent</label>
+            <input [id]="'edit-discount-' + program.id" type="number" min="0" max="100" step="0.01" formControlName="discount" required />
+            @if (editPreview(); as price) {
+              <p>Ny samlet pris: {{ formatOre(price.totalPriceOre) }} kr. · {{ price.sessions }} timer</p>
+            }
+            <p>Ændringer opretter en ny kladde, der skal godkendes. En eventuel værgeinvitation bliver ugyldig.</p>
+            <div class="program-actions">
+              <button type="submit" [disabled]="saving()">Gem ny kladde</button>
+              <button type="button" (click)="editingProgramId.set('')">Annullér</button>
+            </div>
+          </form>
+        }
+      }
       @switch (program.linkedBookingStatus) {
         @case ('confirmed') { <p>Første booking: Bekræftet</p> }
         @case ('awaiting_guardian') { <p>Første booking: Afventer værge.</p> }
@@ -120,9 +139,46 @@
       @else if (program.contractId) { <p>Kontrakten kan ikke redigeres her.</p> }
     </article>
   }
+    </section>
+    <section class="overview-panel quotes-panel" aria-labelledby="quotes-heading">
+      <header class="panel-header">
+        <div>
+          <p class="panel-eyebrow">Prisoverblik</p>
+          <h3 id="quotes-heading">Gemte priskladder</h3>
+          <p>Se tidligere beregninger og tilknyttede kladder.</p>
+        </div>
+        @if (loaded() && !loading()) {
+          <span class="panel-count">{{ quotes().length }} {{ quotes().length === 1 ? 'kladde' : 'kladder' }}</span>
+        }
+      </header>
+      @if (loading()) {
+        <p class="empty-state" role="status">Henter priskladder…</p>
+      } @else if (!sortedQuotes().length && !error()) {
+        <p class="empty-state">Der er ingen priskladder.</p>
+      } @else {
+        @for (quote of sortedQuotes(); track quote.id) {
+          <article class="quote">
+            <h4>{{ customerName(quote.customerId) }} · {{ quote.months }} måned(er)</h4>
+            @if (quote.sessionsPerWeek) {
+              <p>{{ quote.sessionsPerWeek }} træning(er) pr. uge · {{ quote.lengthDiscountBasisPoints / 100 }} % forløbsrabat</p>
+            }
+            <p>{{ quote.sessions }} timer · {{ quote.discountBasisPoints / 100 }} % rabat</p>
+            <p class="quote-price">Samlet pris: {{ formatOre(quote.totalPriceOre) }} kr. · Timepris: {{ formatOre(quote.hourlyPriceOre) }} kr.</p>
+            <p>Månedsbeløb:
+              @for (amount of quote.monthlyPaymentsOre; track $index) {
+                <span> {{ formatOre(amount) }} kr.{{ $last ? '' : ',' }}</span>
+              }
+            </p>
+            <small>Priskladde · {{ quote.createdAt }}</small>
+            @if (quote.trainingProgramId) { <small>Knyttet til et afventende forløb</small> }
+          </article>
+        }
+      }
+    </section>
+  </div>
   @if (programsNeedingReplacement().length) {
     <h3>Erstat aflyst første booking</h3>
-    <p>Vælg en ny bekræftet booking til samme kunde, ydelse og forløbsvalg. En eksisterende kontraktkladde markeres som erstattet. Den nye booking kræver stadig administrativ gennemgang.</p>
+    <p>Vælg en ny bekræftet booking til samme kunde, ydelse og forløbsvalg. En eksisterende kladde erstattes automatisk. Den nye booking kræver gennemgang og forløbet en ny godkendelse.</p>
     <form [formGroup]="replacementForm" (ngSubmit)="replaceCancelledBooking()" class="pricing-form">
       <label for="replacement-program">Afventende forløb</label>
       <select id="replacement-program" [formControl]="replacementProgramId" required>
@@ -145,47 +201,5 @@
         Erstat første booking
       </button>
     </form>
-  }
-  <h3>Opret eller ret kontraktkladde</h3>
-  <p>Kontrollér, at datoerne passer til varigheden. Ved rettelse oprettes en ny kladde, og den tidligere markeres som erstattet. Ingen af dem er underskrevet.</p>
-  <form [formGroup]="contractForm" (ngSubmit)="createContractDraft()" class="pricing-form">
-    <label for="contract-program">Afventende forløb</label>
-    <select id="contract-program" [formControl]="contractProgramId" (change)="onContractProgramChange()" required>
-      <option value="">Vælg forløb</option>
-      @for (program of programs(); track program.id) {
-        <option [value]="program.id" [disabled]="!canDraftContract(program)">{{ customerName(program.customerId) }} · {{ program.serviceName }} · {{ program.priceSnapshot.months }} måned(er){{ program.contractId ? ' · har kladde' : '' }}{{ program.bookingReviewRequired ? ' · administrativ gennemgang kræves' : '' }}</option>
-      }
-    </select>
-    <label for="contract-start">Startdato</label>
-    <input id="contract-start" type="date" [formControl]="contractStart" required />
-    <label for="contract-end">Slutdato</label>
-    <input id="contract-end" type="date" [formControl]="contractEnd" required />
-    <button type="submit" [disabled]="saving() || loading() || !loaded() || !canDraftContract(selectedContractProgram())">
-      {{ selectedContractProgram()?.contractId ? 'Gem rettet kontraktkladde' : 'Opret kontraktkladde' }}
-    </button>
-  </form>
-  <h3>Gemte priskladder</h3>
-  @if (loading()) {
-    <p role="status">Henter priskladder…</p>
-  } @else if (!sortedQuotes().length && !error()) {
-    <p>Der er ingen priskladder.</p>
-  } @else {
-    @for (quote of sortedQuotes(); track quote.id) {
-      <article class="quote">
-        <h4>{{ customerName(quote.customerId) }} · {{ quote.months }} måned(er)</h4>
-        @if (quote.sessionsPerWeek) {
-          <p>{{ quote.sessionsPerWeek }} træning(er) pr. uge · {{ quote.lengthDiscountBasisPoints / 100 }} % forløbsrabat</p>
-        }
-        <p>{{ quote.sessions }} timer · {{ quote.discountBasisPoints / 100 }} % rabat</p>
-        <p>Samlet pris: {{ formatOre(quote.totalPriceOre) }} kr. · Timepris: {{ formatOre(quote.hourlyPriceOre) }} kr.</p>
-        <p>Månedsbeløb:
-          @for (amount of quote.monthlyPaymentsOre; track $index) {
-            <span> {{ formatOre(amount) }} kr.{{ $last ? '' : ',' }}</span>
-          }
-        </p>
-        <small>Priskladde · {{ quote.createdAt }}</small>
-        @if (quote.trainingProgramId) { <small>Knyttet til et afventende forløb</small> }
-      </article>
-    }
   }
 </section>

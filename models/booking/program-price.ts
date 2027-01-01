@@ -1,3 +1,5 @@
+import moment from 'moment';
+
 export interface ProgramSelection {
   months: number;
   sessionsPerWeek: number;
@@ -18,6 +20,12 @@ export interface ProgramPrice extends ProgramSelection {
 export function isValidProgramSelection(months: number, sessionsPerWeek: number): boolean {
   return Number.isInteger(months) && months >= 1 && months <= 12 &&
     Number.isInteger(sessionsPerWeek) && sessionsPerWeek >= 1 && sessionsPerWeek <= 4;
+}
+
+export function programEndDate(startDate: string, months: number): string | null {
+  const start = moment(startDate, 'YYYY-MM-DD', true);
+  if (!start.isValid() || !Number.isInteger(months) || months < 1 || months > 12) return null;
+  return start.add(months, 'months').subtract(1, 'day').format('YYYY-MM-DD');
 }
 
 export function calculateProgramPrice(

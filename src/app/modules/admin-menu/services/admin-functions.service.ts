@@ -28,6 +28,17 @@ export class AdminFunctionsService {
     return this.firbaseService.httpGet('customerPrograms-getPendingPrograms');
   }
 
+  public async reviseProgramDraft(request: {
+    trainingProgramId: string; contractId: string; startDate: string; months: number;
+    sessionsPerWeek: number; discountBasisPoints: number;
+  }): Promise<{ id: string; contractId: string }> {
+    return this.firbaseService.httpPost('customerPrograms-reviseProgramDraft', request);
+  }
+
+  public async approveProgramDraft(trainingProgramId: string, contractId: string): Promise<void> {
+    await this.firbaseService.httpPost('customerPrograms-approveProgramDraft', { trainingProgramId, contractId });
+  }
+
   public async assessTestHealthConsent(
     trainingProgramId: string,
     consentRevision: string,
@@ -56,6 +67,7 @@ export class AdminFunctionsService {
     bookingReviewRequired: true;
     bookingReview: PendingCustomerProgram['bookingReview'];
     supersededContractId?: string;
+    contractId?: string;
   }> {
     return this.firbaseService.httpPost('customerPrograms-replaceCancelledProgramBooking', {
       trainingProgramId, bookingId,

@@ -21,6 +21,9 @@ export async function markPendingProgramBookingReview(
   const review = { reason, bookingId, at };
   transaction.update(programRef, {
     bookingReviewRequired: true,
+    approvedContractId: FieldValue.delete(),
+    approvedAt: FieldValue.delete(),
+    approvedBy: FieldValue.delete(),
     bookingReview: review,
     bookingReviewHistory: FieldValue.arrayUnion(review),
     updatedAt: at,

@@ -4,7 +4,7 @@ import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angula
 import { UserProfile } from '@models/auth/interfaces';
 import { Booking } from '@models/booking/interfaces';
 import { PendingCustomerProgram, TestHealthAssessmentOutcome, testMinorHealthChoiceLabel } from '@models/booking/customer-program';
-import { calculateProgramPrice, isValidProgramSelection, ProgramPriceQuote } from '@models/booking/program-price';
+import { calculateProgramPrice, isValidProgramSelection, programEndDate, ProgramPriceQuote } from '@models/booking/program-price';
 import { BookingFacade } from '@modules/booking';
 import { AdminFunctionsService } from '../../services/admin-functions.service';
 import { formatPriceOre } from '../../../core/helpers/format-price';
@@ -23,67 +23,49 @@ export class AdminPricingComponent implements OnInit {
   readonly profiles = input.required<UserProfile[]>();
   readonly bookings = input.required<Booking[]>();
   readonly formatOre = formatPriceOre;
-  readonly customerId = new FormControl('', { nonNullable: true, validators: [Validators.required] });
-  readonly months = new FormControl<number>(1, { nonNullable: true, validators: [
-    Validators.required, Validators.min(1), Validators.max(12),
-  ] });
-  readonly sessionsPerWeek = new FormControl<number>(1, { nonNullable: true, validators: [
-    Validators.required, Validators.min(1), Validators.max(4),
-  ] });
-  readonly discount = new FormControl<number>(0, { nonNullable: true, validators: [
-    Validators.required, Validators.min(0), Validators.max(100),
-  ] });
-  readonly form = new FormGroup({
-    customerId: this.customerId,
-    months: this.months,
-    sessionsPerWeek: this.sessionsPerWeek,
-    discount: this.discount,
+  readonly quotes = signal<ProgramPriceQuote[]>([]);
+  readonly programs = signal<PendingCustomerProgram[]>([]);
+  readonly sortControl = new FormControl<'booking' | 'start' | 'end' | 'customer'>('booking', { nonNullable: true });
+  private readonly sortValue = toSignal(this.sortControl.valueChanges, { initialValue: 'booking' });
+  readonly sortedPrograms = computed(() => {
+    const sort = this.sortValue();
+    const dateFor = (program: PendingCustomerProgram): string =>
+      sort === 'start' ? program.contractDraft?.startDate ?? '' :
+      sort === 'end' ? program.contractDraft?.endDate ?? '' :
+      program.firstBookingDate ?? this.bookings().find((booking) => booking.id === program.firstBookingId)?.date ?? '';
+    return [...this.programs()].sort((first, second) => sort === 'customer'
+      ? this.customerName(first.customerId).localeCompare(this.customerName(second.customerId), 'da')
+      : (dateFor(first) || '9999').localeCompare(dateFor(second) || '9999'));
   });
-  private readonly monthsValue = toSignal(this.months.valueChanges, { initialValue: this.months.value });
-  private readonly sessionsValue = toSignal(this.sessionsPerWeek.valueChanges, { initialValue: this.sessionsPerWeek.value });
-  private readonly discountValue = toSignal(this.discount.valueChanges, { initialValue: this.discount.value });
-  readonly preview = computed(() => {
-    const months = this.monthsValue();
-    const sessions = this.sessionsValue();
-    const discount = this.discountValue();
+  readonly editingProgramId = signal('');
+  readonly editStart = new FormControl('', { nonNullable: true, validators: [Validators.required] });
+  readonly editMonths = new FormControl(1, { nonNullable: true });
+  readonly editSessions = new FormControl(1, { nonNullable: true });
+  readonly editDiscount = new FormControl(0, { nonNullable: true });
+  readonly editForm = new FormGroup({
+    startDate: this.editStart, months: this.editMonths, sessionsPerWeek: this.editSessions, discount: this.editDiscount,
+  });
+  private readonly editMonthsValue = toSignal(this.editMonths.valueChanges, { initialValue: 1 });
+  private readonly editSessionsValue = toSignal(this.editSessions.valueChanges, { initialValue: 1 });
+  private readonly editDiscountValue = toSignal(this.editDiscount.valueChanges, { initialValue: 0 });
+  readonly editPreview = computed(() => {
+    const months = this.editMonthsValue();
+    const sessions = this.editSessionsValue();
+    const discount = this.editDiscountValue();
     const basisPoints = Math.round(discount * 100);
     return isValidProgramSelection(months, sessions) && Number.isFinite(discount) &&
       basisPoints >= 0 && basisPoints <= 10000 && Math.abs(discount * 100 - basisPoints) <= 0.000001
       ? calculateProgramPrice(months, sessions, basisPoints) : null;
   });
-  readonly quotes = signal<ProgramPriceQuote[]>([]);
-  readonly programs = signal<PendingCustomerProgram[]>([]);
   readonly assessmentChoices = signal<Record<string, TestHealthAssessmentOutcome | undefined>>({});
-  readonly quoteId = new FormControl('', { nonNullable: true, validators: [Validators.required] });
-  readonly bookingId = new FormControl('', { nonNullable: true, validators: [Validators.required] });
-  readonly programForm = new FormGroup({ quoteId: this.quoteId, bookingId: this.bookingId });
-  readonly contractProgramId = new FormControl('', { nonNullable: true, validators: [Validators.required] });
-  readonly contractStart = new FormControl('', { nonNullable: true, validators: [Validators.required] });
-  readonly contractEnd = new FormControl('', { nonNullable: true, validators: [Validators.required] });
-  readonly contractForm = new FormGroup({
-    programId: this.contractProgramId, startDate: this.contractStart, endDate: this.contractEnd,
-  });
   readonly replacementProgramId = new FormControl('', { nonNullable: true });
   readonly replacementBookingId = new FormControl('', { nonNullable: true });
   readonly replacementForm = new FormGroup({
     programId: this.replacementProgramId, bookingId: this.replacementBookingId,
   });
-  private readonly selectedQuoteId = toSignal(this.quoteId.valueChanges, { initialValue: '' });
-  private readonly selectedContractProgramId = toSignal(this.contractProgramId.valueChanges, { initialValue: '' });
   private readonly selectedReplacementProgramId = toSignal(
     this.replacementProgramId.valueChanges, { initialValue: '' },
   );
-  readonly availableQuotes = computed(() => this.quotes().filter((quote) => !quote.trainingProgramId));
-  readonly selectedContractProgram = computed(() =>
-    this.programs().find((program) => program.id === this.selectedContractProgramId()));
-  canDraftContract(program: PendingCustomerProgram | undefined): boolean {
-    return !!program && !program.bookingReviewRequired &&
-      (!program.contractId || !!program.contractDraft) &&
-      (program.linkedBookingStatus === 'confirmed' ||
-       (program.linkedBookingStatus === 'awaiting_guardian' &&
-        (program.testGuardianPending === true || program.testContractStatus === 'test_awaiting_guardian' ||
-         program.testContractStatus === 'test_guardian_signed')));
-  }
   readonly programsNeedingReplacement = computed(() => this.programs().filter((program) =>
     program.linkedBookingStatus === 'cancelled' &&
     program.bookingReview?.reason === 'first_booking_cancelled'));
@@ -96,21 +78,11 @@ export class AdminPricingComponent implements OnInit {
       booking.uid === program.customerId &&
       (booking.status === 'confirmed' || (booking.status === 'awaiting_guardian' && booking.testGuardianPending === true)) &&
       booking.serviceId === program.serviceId && !booking.trainingProgramId &&
+      (!program.contractDraft || (booking.date >= program.contractDraft.startDate &&
+        booking.date <= program.contractDraft.endDate)) &&
       !this.programs().some((item) => item.firstBookingId === booking.id) &&
       booking.programSelection?.months === program.priceSnapshot.months &&
       booking.programSelection.sessionsPerWeek === program.priceSnapshot.sessionsPerWeek);
-  });
-  readonly matchingBookings = computed(() => {
-    const quote = this.availableQuotes().find((item) => item.id === this.selectedQuoteId());
-    if (!quote) return [];
-    const sessionsPerWeek = quote.sessionsPerWeek ?? quote.sessions / (quote.months * 4);
-    return this.bookings().filter((booking) =>
-      booking.uid === quote.customerId &&
-      (booking.status === 'confirmed' || (booking.status === 'awaiting_guardian' && booking.testGuardianPending === true)) &&
-      !!booking.serviceId &&
-      !booking.trainingProgramId && !this.programs().some((program) => program.firstBookingId === booking.id) &&
-      booking.programSelection?.months === quote.months &&
-      booking.programSelection.sessionsPerWeek === sessionsPerWeek);
   });
   readonly loading = signal(false);
   readonly loaded = signal(false);
@@ -122,6 +94,64 @@ export class AdminPricingComponent implements OnInit {
 
   async ngOnInit(): Promise<void> {
     await this.load();
+  }
+
+  beginEdit(program: PendingCustomerProgram): void {
+    if (!program.contractDraft) return;
+    this.editingProgramId.set(program.id);
+    this.editForm.setValue({
+      startDate: program.contractDraft.startDate,
+      months: program.priceSnapshot.months,
+      sessionsPerWeek: program.priceSnapshot.sessionsPerWeek,
+      discount: program.priceSnapshot.discountBasisPoints / 100,
+    });
+  }
+
+  async saveProgramEdit(program: PendingCustomerProgram): Promise<void> {
+    const discountBasisPoints = Math.round(this.editDiscount.value * 100);
+    if (this.saving() || !this.loaded() || !program.contractId ||
+        !programEndDate(this.editStart.value, this.editMonths.value) ||
+        !isValidProgramSelection(this.editMonths.value, this.editSessions.value) ||
+        !Number.isFinite(this.editDiscount.value) || discountBasisPoints < 0 || discountBasisPoints > 10000 ||
+        Math.abs(this.editDiscount.value * 100 - discountBasisPoints) > 0.000001) {
+      this.error.set('Vælg en gyldig startdato, varighed, antal træninger og rabat.');
+      return;
+    }
+    this.saving.set(true);
+    this.error.set('');
+    this.success.set('');
+    let saved = false;
+    try {
+      await this.admin.reviseProgramDraft({
+        trainingProgramId: program.id, contractId: program.contractId, startDate: this.editStart.value,
+        months: this.editMonths.value, sessionsPerWeek: this.editSessions.value, discountBasisPoints,
+      });
+      this.editingProgramId.set('');
+      this.success.set('Ændringerne er gemt i en ny kladde, som skal godkendes.');
+      saved = true;
+    } catch (error) {
+      this.error.set(error instanceof Error ? error.message : 'Forløbet kunne ikke ændres');
+    } finally {
+      this.saving.set(false);
+    }
+    if (saved) await this.load();
+  }
+
+  async approveProgram(program: PendingCustomerProgram): Promise<void> {
+    if (this.saving() || !this.loaded() || !program.contractId) return;
+    this.saving.set(true);
+    this.error.set('');
+    this.success.set('');
+    try {
+      await this.admin.approveProgramDraft(program.id, program.contractId);
+      this.programs.update((items) => items.map((item) =>
+        item.id === program.id ? { ...item, approvedContractId: program.contractId } : item));
+      this.success.set('Kladden er godkendt. Forløbet er endnu ikke aktiveret.');
+    } catch (error) {
+      this.error.set(error instanceof Error ? error.message : 'Kladden kunne ikke godkendes');
+    } finally {
+      this.saving.set(false);
+    }
   }
 
   async load(): Promise<void> {
@@ -143,39 +173,6 @@ export class AdminPricingComponent implements OnInit {
     } finally {
       this.loading.set(false);
     }
-  }
-
-  async createProgram(): Promise<void> {
-    if (this.saving() || !this.loaded() || this.loading()) return;
-    const quote = this.availableQuotes().find((item) => item.id === this.quoteId.value);
-    const booking = this.matchingBookings().find((item) => item.id === this.bookingId.value);
-    if (!quote || !booking) {
-      this.error.set('Vælg en priskladde og en passende booking til samme kunde.');
-      return;
-    }
-    this.saving.set(true);
-    this.error.set('');
-    this.success.set('');
-    try {
-      const program = await this.admin.createPendingProgram({ quoteId: quote.id, bookingId: booking.id });
-      this.programs.update((programs) => [program, ...programs]);
-      this.quotes.update((quotes) => quotes.map((item) =>
-        item.id === quote.id ? { ...item, trainingProgramId: program.id } : item));
-      this.bookingFacade.updateBooking({ ...booking, trainingProgramId: program.id });
-      this.quoteId.setValue('');
-      this.bookingId.setValue('');
-      this.success.set('Forløbet er oprettet som afventende. Prisen er ikke accepteret, og ingen betaling er oprettet.');
-    } catch (error) {
-      this.error.set(error instanceof Error ? error.message : 'Forløbet kunne ikke oprettes');
-    } finally {
-      this.saving.set(false);
-    }
-  }
-
-  onContractProgramChange(): void {
-    const program = this.programs().find((item) => item.id === this.contractProgramId.value);
-    this.contractStart.setValue(program?.contractDraft?.startDate ?? '');
-    this.contractEnd.setValue(program?.contractDraft?.endDate ?? '');
   }
 
   selectTestHealthAssessment(programId: string, outcome: TestHealthAssessmentOutcome): void {
@@ -220,6 +217,7 @@ export class AdminPricingComponent implements OnInit {
           ...item,
           bookingReviewRequired: review.bookingReviewRequired,
           bookingReview: review.bookingReview,
+          approvedContractId: undefined,
         } : item));
       this.success.set('Bookingændringen er markeret som gennemgået. Forløbet er stadig afventende.');
     } catch (error) {
@@ -240,6 +238,7 @@ export class AdminPricingComponent implements OnInit {
     this.saving.set(true);
     this.error.set('');
     this.success.set('');
+    let replaced = false;
     try {
       const result = await this.admin.replaceCancelledProgramBooking(program.id, booking.id);
       this.programs.update((programs) => programs.map((item) =>
@@ -252,79 +251,22 @@ export class AdminPricingComponent implements OnInit {
           testMinorHealthChoices: undefined,
           bookingReviewRequired: true,
           bookingReview: result.bookingReview,
-          contractId: undefined,
-          contractDraft: undefined,
+          approvedContractId: undefined,
+          contractId: result.contractId,
+          contractPreview: undefined,
         } : item));
-      this.bookingFacade.updateBooking({ ...booking, trainingProgramId: program.id });
+      this.bookingFacade.updateBooking({ ...booking, trainingProgramId: program.id, contractId: result.contractId });
       this.replacementForm.reset({ programId: '', bookingId: '' });
-      this.success.set(result.supersededContractId
-        ? 'Den nye booking er knyttet. Den gamle kontraktkladde er erstattet; gennemgå bookingen, før en ny kladde oprettes.'
-        : 'Den nye booking er knyttet. Gennemgå bookingen, før en kontraktkladde oprettes.');
+      this.success.set(result.contractId
+        ? 'Den nye booking og kontraktkladde er oprettet. Gennemgå bookingen og godkend den nye kladde.'
+        : 'Den nye booking er knyttet. Gennemgå bookingen. Der findes ingen kontraktkladde for dette forløb.');
+      replaced = true;
     } catch (error) {
       this.error.set(error instanceof Error ? error.message : 'Den aflyste booking kunne ikke erstattes');
     } finally {
       this.saving.set(false);
     }
-  }
-
-  async createContractDraft(): Promise<void> {
-    if (this.saving() || !this.loaded() || this.loading()) return;
-    const program = this.programs().find((item) => item.id === this.contractProgramId.value);
-    if (!program || !this.canDraftContract(program) ||
-        !this.contractStart.value || !this.contractEnd.value ||
-        this.contractEnd.value < this.contractStart.value) {
-      this.error.set('Vælg et forløb uden uafklaret bookingændring, med en bekræftet første booking, en redigerbar kladde og gyldige datoer.');
-      return;
-    }
-    this.saving.set(true);
-    this.error.set('');
-    this.success.set('');
-    try {
-      const contract = await this.admin.createProgramContractDraft({
-        trainingProgramId: program.id, startDate: this.contractStart.value, endDate: this.contractEnd.value,
-        ...(program.contractId ? { replacesContractId: program.contractId } : {}),
-      });
-      const contractDraft = { startDate: this.contractStart.value, endDate: this.contractEnd.value };
-      this.programs.update((programs) => programs.map((item) =>
-        item.id === program.id ? {
-          ...item, contractId: contract.id, contractDraft, testContractStatus: undefined, testMinorHealthChoices: undefined,
-        } : item));
-      this.contractForm.reset({ programId: '', startDate: '', endDate: '' });
-      this.success.set('Kontraktkladden er gemt. Den er ikke underskrevet, og forløbet er ikke aktiveret.');
-    } catch (error) {
-      this.error.set(error instanceof Error ? error.message : 'Kontraktkladden kunne ikke oprettes');
-    } finally {
-      this.saving.set(false);
-    }
-  }
-
-  async create(): Promise<void> {
-    if (this.saving() || !this.loaded() || this.loading()) return;
-    const percent = this.discount.value;
-    const basisPoints = Math.round(percent * 100);
-    if (!this.customerId.valid || !isValidProgramSelection(this.months.value, this.sessionsPerWeek.value) ||
-        !this.discount.valid || !Number.isFinite(percent) ||
-        Math.abs(basisPoints - percent * 100) > 0.000001) {
-      this.error.set('Vælg en kunde, 1–12 måneder, 1–4 træninger pr. uge og en rabat fra 0 til 100 % med højst to decimaler.');
-      return;
-    }
-    this.saving.set(true);
-    this.error.set('');
-    this.success.set('');
-    try {
-      const quote = await this.admin.createPriceQuote({
-        customerId: this.customerId.value,
-        months: this.months.value,
-        sessionsPerWeek: this.sessionsPerWeek.value,
-        discountBasisPoints: basisPoints,
-      });
-      this.quotes.update((quotes) => [quote, ...quotes]);
-      this.success.set('Priskladden er gemt. Den er ikke en accepteret aftale.');
-    } catch (error) {
-      this.error.set(error instanceof Error ? error.message : 'Priskladden kunne ikke gemmes');
-    } finally {
-      this.saving.set(false);
-    }
+    if (replaced) await this.load();
   }
 
   customerName(customerId: string): string {

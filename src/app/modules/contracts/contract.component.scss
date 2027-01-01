@@ -1,37 +1,104 @@
 :host {
   display: block;
+  color: #0f172a;
 }
 
 .contract-page {
-  max-width: 960px;
+  box-sizing: border-box;
+  width: min(100%, 960px);
   margin: 0 auto;
-  padding: 2rem 1rem;
+  padding: clamp(1rem, 4vw, 2.5rem) 1rem 4rem;
+  line-height: 1.65;
 }
 
 .contract-card,
 .consents-card {
-  background: #fff;
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  padding: 1.25rem;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: clamp(1.25rem, 4vw, 2.25rem);
   margin-bottom: 1.5rem;
+  border: 1px solid #dbe3ec;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
+}
+
+h1 {
+  margin: 0 0 0.75rem;
+  color: #0f172a;
+  font-size: clamp(1.8rem, 4vw, 2.4rem);
+  line-height: 1.2;
+  text-align: left;
+  text-shadow: none;
+}
+
+h2 {
+  margin: 1.5rem 0 0.75rem;
+  font-size: 1.2rem;
+}
+
+.page-intro,
+.contract-meta {
+  color: #475569;
+}
+
+.contract-meta,
+small {
+  overflow-wrap: anywhere;
+}
+
+.back-link {
+  display: inline-block;
+  margin-bottom: 1.25rem;
 }
 
 .contract-text {
-  white-space: pre-wrap;
+  box-sizing: border-box;
   max-height: 28rem;
   overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  padding: clamp(1rem, 3vw, 1.5rem);
   border: 1px solid #cbd5e1;
-  border-radius: 8px;
-  padding: 1rem;
-  font-family: inherit;
-  line-height: 1.55;
+  border-radius: 12px;
+  background: #f8fafc;
+  font: inherit;
+  line-height: 1.7;
 }
 
 .draft-note {
+  padding: 0.9rem 1rem;
   border-left: 4px solid #b45309;
+  border-radius: 4px 10px 10px 4px;
   background: #fffbeb;
-  padding: 0.75rem 1rem;
+  color: #78350f;
+}
+
+.choice-card,
+.consents-card article,
+.choice-summary {
+  box-sizing: border-box;
+  padding: 1rem;
+  border: 1px solid #cfe0f5;
+  border-radius: 12px;
+  background: #f4f8ff;
+}
+
+.choice-card,
+.consents-card article {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.choice-card h2,
+.choice-card p,
+.consents-card article p {
+  margin: 0;
+}
+
+.consent-status {
+  font-weight: 600;
 }
 
 form,
@@ -40,12 +107,105 @@ fieldset {
   gap: 0.75rem;
 }
 
+form {
+  margin: 1.25rem 0;
+}
+
 fieldset {
-  border: 1px solid #cbd5e1;
+  min-width: 0;
+  margin: 0;
   padding: 1rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+}
+
+legend,
+label {
+  font-weight: 600;
+}
+
+fieldset label,
+label:has(input[type='checkbox']) {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  font-weight: 400;
+}
+
+input:not([type='checkbox']):not([type='radio']),
+select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid #94a3b8;
+  border-radius: 10px;
+  background: #fff;
+  color: #0f172a;
+  font: inherit;
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+  flex: 0 0 auto;
+  width: 1.2rem;
+  height: 1.2rem;
+  margin: 0.2rem 0 0;
+  accent-color: #1d4ed8;
 }
 
 button {
+  box-sizing: border-box;
   width: fit-content;
+  max-width: 100%;
   min-height: 44px;
+  padding: 0.65rem 1rem;
+  border: 1px solid #1d4ed8;
+  border-radius: 10px;
+  background: #1d4ed8;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background: #1e40af;
+}
+
+button:disabled {
+  border-color: #94a3b8;
+  background: #e2e8f0;
+  color: #475569;
+  cursor: not-allowed;
+}
+
+a {
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+:is(a, button, input, select, .contract-text):focus-visible {
+  outline: 3px solid #2563eb;
+  outline-offset: 3px;
+}
+
+.contract-list {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.contract-list button {
+  width: 100%;
+  background: #fff;
+  color: #1e40af;
+}
+
+.contract-list button[aria-pressed='true'] {
+  background: #e8f1ff;
+  border-width: 2px;
 }

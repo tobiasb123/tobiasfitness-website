@@ -1,5 +1,6 @@
 <section aria-labelledby="customer-programs-heading">
-  <h1 id="customer-programs-heading">Mine afventende forløb</h1>
+  <h3 id="customer-programs-heading">Mine afventende forløb</h3>
+  <p>Her kan du følge dine forløb, indtil aftale og aktivering er på plads.</p>
   <button type="button" (click)="load()" [disabled]="loading()">Opdatér forløb</button>
   @if (loading() || completedCustomerId() !== customerId()) {
     <p role="status">Henter dine forløb…</p>
@@ -8,9 +9,12 @@
   } @else {
     @for (program of programs(); track program.id) {
       <article>
-        <h2>{{ program.serviceName }}</h2>
+        <h4>{{ program.serviceName }}</h4>
         <p>{{ program.months }} måned(er) · {{ program.sessionsPerWeek }} træning(er) om ugen · {{ program.sessions }} timer</p>
         <p>Afventer aftale og aktivering. Prisen er ikke accepteret.</p>
+        @if (program.contractId && program.contractApproved === false && !program.testContractStatus) {
+          <p>Afventer trænerens godkendelse af aftalekladden.</p>
+        }
         @if (program.bookingReviewRequired) {
           <p>En ændring af den første booking afventer administrativ gennemgang. Forløbet annulleres ikke automatisk.</p>
         }

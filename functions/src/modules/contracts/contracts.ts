@@ -13,6 +13,7 @@ import { getUser } from '../auth/common/auth.common';
 import { escapeMailText } from '../mail/common/mail.common';
 import { CONTRACT_TEMPLATE } from './contract-template';
 import { isCalendarDate, isMinor, isTestSigningEnabled } from './test-signing';
+import { contractTemplateText as templateText, programContractText } from './program-draft';
 
 const firestore = getFirestore();
 const templatesCollection = firestore.collection('contractTemplates');
@@ -30,10 +31,6 @@ const sha256Buffer = (value: Buffer): string =>
 
 const hashToken = (token: string): string =>
   createHash('sha256').update(token, 'utf8').digest('hex');
-
-const templateText = `${CONTRACT_TEMPLATE.title}\n\nVERSION ${CONTRACT_TEMPLATE.version}\nAFVENTER JURIDISK GENNEMGANG\n\n${CONTRACT_TEMPLATE.sections
-  .map(([heading, text]) => `${heading}\n${text}`)
-  .join('\n\n')}`;
 
 const assertDraftOnly = (): void => {
   throw new HttpsError('failed-precondition', 'Underskrift og nye samtykker er ikke tilgængelige endnu');
@@ -102,6 +99,12 @@ export const getMyContracts = createAuthEndpoint(async (req, res, user) => {
     .get();
   const contracts = await Promise.all(snapshot.docs.map(async (doc) => {
     const data = doc.data();
+    const program = data.status === 'draft' && typeof data.trainingProgramId === 'string' &&
+      data.trainingProgramId && !data.trainingProgramId.includes('/')
+      ? (await firestore.collection('trainingPrograms').doc(data.trainingProgramId).get()).data()
+      : undefined;
+    const adminApproved = data.status !== 'draft' ||
+      (program?.customerId === user.uid && program.contractId === doc.id && program.approvedContractId === doc.id);
     let testSigningAttempt;
     let guardianTestArchiveAvailable = false;
     if (isTestSigningEnabled() && data.status === 'test_signing') {
@@ -122,8 +125,9 @@ export const getMyContracts = createAuthEndpoint(async (req, res, user) => {
     return {
       id: doc.id,
       ...data,
-      testSigningAvailable: isTestSigningEnabled() && !guardianTestAvailable,
-      guardianTestAvailable,
+      adminApproved,
+      testSigningAvailable: isTestSigningEnabled() && !guardianTestAvailable && adminApproved,
+      guardianTestAvailable: guardianTestAvailable && adminApproved,
       guardianTestArchiveAvailable,
       ...(testSigningAttempt ? { testSigningAttempt } : {}),
     };
@@ -157,6 +161,15 @@ export const createContract = createAuthEndpoint(async (req, res, user) => {
   }
   if (typeof body.startDate !== 'string' || typeof body.endDate !== 'string') {
     throw new HttpsError('invalid-argument', 'Forløbets start- og slutdato er påkrævet');
+  }
+  if (body.bookingId !== undefined) {
+    if (typeof body.bookingId !== 'string' || !body.bookingId || body.bookingId.includes('/')) {
+      throw new HttpsError('invalid-argument', 'Bookingens id er ugyldigt');
+    }
+    const booking = (await firestore.collection('bookings').doc(body.bookingId).get()).data();
+    if (!booking || booking.uid !== user.uid || booking.bookingKind === 'single') {
+      throw new HttpsError('failed-precondition', 'Denne booking kan ikke knyttes til en kontrakt');
+    }
   }
 
   const contractRef = contractsCollection.doc();
@@ -208,7 +221,7 @@ export const createProgramContractDraft = createAdminEndpoint(async (req, res, u
   const endDate = body.endDate;
   const programRef = firestore.collection('trainingPrograms').doc(programId);
   const contractRef = contractsCollection.doc();
-  const result = await firestore.runTransaction(async (transaction) => {
+  const result = await runScheduleTransaction(async (transaction) => {
     const program = (await transaction.get(programRef)).data();
     if (!program || program.kind !== 'quote-draft-v1' ||
         program.status !== 'pending' || program.priceStatus !== 'proposed' ||
@@ -286,10 +299,17 @@ export const createProgramContractDraft = createAdminEndpoint(async (req, res, u
       });
       if (testGuardianBooking) {
         transaction.update(firestore.collection('bookings').doc(program.firstBookingId), {
-          testGuardianContractId: contractRef.id, updatedAt: now,
+          testGuardianContractId: contractRef.id, contractId: contractRef.id, updatedAt: now,
+        });
+      } else {
+        transaction.update(firestore.collection('bookings').doc(program.firstBookingId), {
+          contractId: contractRef.id, updatedAt: now,
         });
       }
-      transaction.update(programRef, { contractId: contractRef.id, updatedAt: now });
+      transaction.update(programRef, {
+        contractId: contractRef.id, approvedContractId: FieldValue.delete(),
+        approvedAt: FieldValue.delete(), approvedBy: FieldValue.delete(), updatedAt: now,
+      });
       return { id: contractRef.id };
     }
     const [bookingSnapshot, profileSnapshot] = await Promise.all([
@@ -318,21 +338,11 @@ export const createProgramContractDraft = createAdminEndpoint(async (req, res, u
     const text = (value: unknown): string => typeof value === 'string' ? value.trim() : '';
     const fullName = `${text(profile.firstName)} ${text(profile.lastName)}`.trim();
     if (!fullName) throw new HttpsError('failed-precondition', 'Kundens navn mangler');
-    const acceptedDocumentText = [
-      templateText,
-      `\n\nKunde- og forløbsoplysninger (kladde):
-Fulde navn: ${fullName}
-Fødselsdato: ${text(profile.dateOfBirth) || 'Ikke oplyst'}
-E-mail: ${text(profile.email) || 'Ikke oplyst'}
-Telefonnummer: ${text(profile.phoneNumber) || 'Ikke oplyst'}
-Valgt træningsforløb: ${program.serviceName}
-Antal træningstimer: ${price.sessions}
-Månedsbeløb i øre: ${price.monthlyPaymentsOre.join(', ')}
-Samlet pris i øre: ${price.totalPriceOre}
-Startdato: ${startDate}
-Slutdato: ${endDate}
-Kontrakt-ID: ${contractRef.id}\n`,
-    ].join('');
+    const acceptedDocumentText = programContractText({
+      fullName, dateOfBirth: text(profile.dateOfBirth), email: text(profile.email),
+      phoneNumber: text(profile.phoneNumber), serviceName: program.serviceName, price,
+      startDate, endDate, contractId: contractRef.id,
+    });
     const now = new Date().toISOString();
     const contract = {
       customerId: program.customerId,
@@ -350,6 +360,9 @@ Kontrakt-ID: ${contractRef.id}\n`,
       updatedAt: now,
     };
     transaction.create(contractRef, contract);
+    transaction.update(firestore.collection('bookings').doc(program.firstBookingId), {
+      contractId: contractRef.id, updatedAt: now,
+    });
     transaction.update(programRef, { contractId: contractRef.id, updatedAt: now });
     return { id: contractRef.id };
   });
@@ -461,6 +474,7 @@ export const signContract = createAuthEndpoint(async (req, res, user) => {
     const booking = bookingSnapshot.data();
     if (!program || program.customerId !== user.uid || program.kind !== 'quote-draft-v1' ||
         program.status !== 'pending' || program.priceStatus !== 'proposed' ||
+        program.approvedContractId !== contractId ||
         program.firstBookingId !== contract.bookingId || program.contractId !== contractId ||
         program.bookingReviewRequired === true || !booking || booking.uid !== user.uid ||
         booking.status !== 'confirmed' || booking.trainingProgramId !== contract.trainingProgramId) {
@@ -845,11 +859,13 @@ export const createGuardianInvitation = createAuthEndpoint(async (req, res, user
   if (
     !contractId || contractId.includes('/') || guardianName.length < 2 || guardianName.length > 120
     || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guardianEmail) || guardianEmail.length > 254
-    || guardianEmail === authUser.email.toLowerCase()
     || guardianPhone.length < 3 || guardianPhone.length > 40 || relation.length < 2 || relation.length > 100
     || (body.payer !== 'guardian' && body.payer !== 'customer')
   ) {
     throw new HttpsError('invalid-argument', 'Værgens oplysninger er ufuldstændige');
+  }
+  if (guardianEmail === authUser.email.toLowerCase()) {
+    throw new HttpsError('invalid-argument', 'Værgen skal bruge en anden e-mailadresse end kunden');
   }
   const payer = body.payer;
   const contractRef = contractsCollection.doc(contractId);
@@ -882,6 +898,7 @@ export const createGuardianInvitation = createAuthEndpoint(async (req, res, user
     const booking = (await transaction.get(bookingRef)).data();
     if (!program || program.customerId !== user.uid || program.kind !== 'quote-draft-v1' ||
         program.status !== 'pending' || program.priceStatus !== 'proposed' ||
+        program.approvedContractId !== contractId ||
         program.contractId !== contractId || program.firstBookingId !== contract.bookingId ||
         program.bookingReviewRequired === true || !booking || booking.uid !== user.uid ||
         booking.trainingProgramId !== contract.trainingProgramId ||
@@ -1048,6 +1065,7 @@ export const signGuardianContract = createAuthEndpoint(async (req, res, user) =>
     }
     if (!program || program.customerId !== invitation.customerId || program.status !== 'pending' ||
         program.kind !== 'quote-draft-v1' || program.priceStatus !== 'proposed' ||
+        program.approvedContractId !== invitation.contractId ||
         program.firstBookingId !== contract.bookingId || program.contractId !== invitation.contractId ||
         program.bookingReviewRequired === true || !booking || booking.uid !== invitation.customerId ||
         booking.trainingProgramId !== contract.trainingProgramId || booking.status !== 'awaiting_guardian' ||

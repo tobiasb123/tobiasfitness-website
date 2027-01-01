@@ -44,6 +44,7 @@ describe('BookingDetailComponent confirmation', () => {
     expect(heading.textContent).toContain('Din booking er bekræftet!');
     expect(document.activeElement).toBe(heading);
     expect(fixture.nativeElement.textContent).toContain('Test Bruger');
+    expect(fixture.nativeElement.textContent).toContain('Østre Havnevej 11C, 4300 Holbæk');
     expect(fixture.nativeElement.textContent).toContain('Ikke registreret');
     expect(fixture.nativeElement.querySelector('a').getAttribute('href')).toBe('/profile/bookings/booking-1');
     fixture.destroy();
@@ -75,6 +76,43 @@ describe('BookingDetailComponent confirmation', () => {
       'Kontrollér din konto',
     );
     expect(fixture.nativeElement.textContent).not.toContain('Din booking er bekræftet!');
+    fixture.destroy();
+  });
+
+  it('shows a pending guardian booking and its price without claiming confirmation', async () => {
+    const pending = {
+      ...booking,
+      status: 'awaiting_guardian',
+      priceEstimate: { months: 3, sessionsPerWeek: 2, totalPriceOre: 1080000 },
+      snapshot: { location: 'Andet aftalt sted' },
+    };
+    await TestBed.configureTestingModule({
+      imports: [BookingDetailComponent],
+      providers: [
+        provideRouter([]),
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            snapshot: {
+              url: [new UrlSegment('confirmation', {})],
+              paramMap: convertToParamMap({ id: booking.id }),
+            },
+          },
+        },
+        { provide: BookingFunctionsService, useValue: { getBookings: vi.fn().mockResolvedValue([pending]) } },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(BookingDetailComponent);
+    fixture.detectChanges();
+    await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('h1').textContent).toContain('Din booking afventer værge');
+    expect(fixture.nativeElement.querySelector('.status-badge').textContent).toContain('Afventer værge');
+    expect(fixture.nativeElement.textContent).not.toContain('Din booking er bekræftet!');
+    expect(fixture.nativeElement.textContent).toContain('10.800,00 kr.');
+    expect(fixture.nativeElement.textContent).toContain('ikke en indgået aftale');
+    expect(fixture.nativeElement.textContent).toContain('Andet aftalt sted');
+    expect(fixture.nativeElement.textContent).not.toContain('Østre Havnevej 11C');
     fixture.destroy();
   });
 });

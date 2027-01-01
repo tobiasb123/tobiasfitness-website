@@ -52,6 +52,7 @@ test('creates an idempotent pending program only for a matching quote and bookin
     .use('/list', handlers.getPendingPrograms)
     .use('/my-programs', handlers.getMyPendingPrograms)
     .use('/review', handlers.reviewPendingProgramBooking)
+    .use('/approve', handlers.approveProgramDraft)
     .use('/replace', handlers.replaceCancelledProgramBooking)
     .use('/assess-test-health', handlers.assessTestHealthConsent)
     .use('/contract', contracts.createProgramContractDraft)
@@ -89,6 +90,7 @@ test('creates an idempotent pending program only for a matching quote and bookin
     const booking = db.collection('bookings').doc();
     await booking.create({
       uid: customer.uid, status: 'confirmed', service: 'Testtræning', serviceId: service.id,
+      date: '2030-01-15',
       programSelection: { months: 3, sessionsPerWeek: 2 },
     });
     const otherBooking = db.collection('bookings').doc();
@@ -132,7 +134,7 @@ test('creates an idempotent pending program only for a matching quote and bookin
     assert.equal(first.priceSnapshot.lengthDiscountBasisPoints, 1000);
     assert.equal((await quote.get()).data().trainingProgramId, first.id);
     assert.equal((await booking.get()).data().trainingProgramId, first.id);
-    assert.equal((await db.collection('trainingPrograms').get()).size, 1);
+    assert.equal((await db.collection('trainingPrograms').where('customerId', '==', customer.uid).get()).size, 1);
     assert.equal((await db.collection('payments').get()).size, 0);
     assert.equal((await db.collection('fees').get()).size, 0);
     const createContract = (token, input) => fetch(`${base}/contract`, {
@@ -148,7 +150,7 @@ test('creates an idempotent pending program only for a matching quote and bookin
     await booking.update({ status: 'cancelled' });
     assert.notEqual((await createContract(admin.token, contractInput)).status, 200);
     await booking.update({ status: 'confirmed' });
-    assert.equal((await db.collection('contracts').get()).size, 0);
+    assert.equal((await db.collection('contracts').where('customerId', '==', customer.uid).get()).size, 0);
     const drafts = await Promise.all([createContract(admin.token, contractInput), createContract(admin.token, contractInput)]);
     assert.deepEqual(drafts.map((response) => response.status), [200, 200]);
     const [draft, retry] = await Promise.all(drafts.map((response) => response.json()));
@@ -162,7 +164,7 @@ test('creates an idempotent pending program only for a matching quote and bookin
     assert.ok(savedContract.acceptedDocumentText.includes('Månedsbeløb i øre: 315000, 315000, 315000'));
     assert.equal((await db.collection('trainingPrograms').doc(first.id).get()).data().contractId, draft.id);
     assert.notEqual((await createContract(admin.token, { ...contractInput, endDate: '2030-04-01' })).status, 200);
-    assert.equal((await db.collection('contracts').get()).size, 1);
+    assert.equal((await db.collection('contracts').where('customerId', '==', customer.uid).get()).size, 1);
     const listBeforeRevision = await fetch(`${base}/list`, {
       headers: { Authorization: `Bearer ${admin.token}` },
     });
@@ -195,7 +197,7 @@ test('creates an idempotent pending program only for a matching quote and bookin
     assert.ok(newDraft.acceptedDocumentText.includes('Samlet pris i øre: 945000'));
     assert.equal((await db.collection('trainingPrograms').doc(first.id).get()).data().contractId, revised.id);
     assert.notEqual((await createContract(admin.token, { ...revisedInput, endDate: '2030-04-02' })).status, 200);
-    assert.equal((await db.collection('contracts').get()).size, 2);
+    assert.equal((await db.collection('contracts').where('customerId', '==', customer.uid).get()).size, 2);
     const myContracts = await fetch(`${base}/my-contracts`, {
       headers: { Authorization: `Bearer ${customer.token}` },
     });
@@ -258,6 +260,7 @@ test('creates an idempotent pending program only for a matching quote and bookin
     assert.deepEqual(myPrograms.programs, [{
       id: first.id, serviceName: 'Testtræning', months: 3, sessionsPerWeek: 2,
       sessions: 24, firstBookingId: booking.id, firstBookingStatus: 'confirmed', contractId: resolvedDraft.id,
+      contractApproved: false,
     }]);
     assert.deepEqual((await (await getMyPrograms(other.token)).json()).programs, []);
     assert.deepEqual((await (await getMyPrograms(admin.token)).json()).programs, []);
@@ -343,11 +346,19 @@ test('creates an idempotent pending program only for a matching quote and bookin
     });
     await replacementBooking.create({
       uid: customer.uid, status: 'confirmed', service: 'Testtræning', serviceId: service.id,
+      date: '2030-01-16',
       programSelection: replacementSelection,
     });
+    const referenceContract = (await db.collection('contracts').doc(resolvedDraft.id).get()).data();
+    const oldText = referenceContract.acceptedDocumentText
+      .replace('Fulde navn: Fiktiv Test', 'Fulde navn: Ændret Test')
+      .replace(`Kontrakt-ID: ${resolvedDraft.id}`, `Kontrakt-ID: ${oldContract.id}`);
     await oldContract.create({
       customerId: customer.uid, trainingProgramId: replacementProgram.id,
-      bookingId: cancelledBooking.id, status: 'draft',
+      bookingId: cancelledBooking.id, status: 'draft', templateId: referenceContract.templateId,
+      templateVersion: referenceContract.templateVersion, startDate: referenceContract.startDate,
+      endDate: referenceContract.endDate, acceptedDocumentText: oldText,
+      sha256: createHash('sha256').update(oldText).digest('hex'),
     });
     const replaceBooking = (token, bookingId) => fetch(`${base}/replace`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -371,7 +382,7 @@ test('creates an idempotent pending program only for a matching quote and bookin
     assert.equal((await replacementBooking.get()).data().trainingProgramId, replacementProgram.id);
     const updatedReplacementProgram = (await replacementProgram.get()).data();
     assert.equal(updatedReplacementProgram.firstBookingId, replacementBooking.id);
-    assert.equal(updatedReplacementProgram.contractId, undefined);
+    assert.ok(updatedReplacementProgram.contractId);
     assert.equal(updatedReplacementProgram.bookingReviewRequired, true);
     assert.equal(updatedReplacementProgram.bookingReview.reason, 'first_booking_replaced');
     assert.equal(updatedReplacementProgram.bookingReviewHistory[0].status, 'replacement_linked');
@@ -379,11 +390,8 @@ test('creates an idempotent pending program only for a matching quote and bookin
       trainingProgramId: replacementProgram.id, note: 'Ny booking og ydelse kontrolleret',
     });
     assert.equal(reviewedReplacement.status, 200, JSON.stringify(await reviewedReplacement.json()));
-    const newContract = await createContract(admin.token, {
-      trainingProgramId: replacementProgram.id, startDate: '2030-01-01', endDate: '2030-03-31',
-    });
-    const newContractBody = await newContract.json();
-    assert.equal(newContract.status, 200, JSON.stringify(newContractBody));
+    const newContractBody = { id: updatedReplacementProgram.contractId };
+    assert.equal((await replacementBooking.get()).data().contractId, newContractBody.id);
     assert.equal(
       (await db.collection('contracts').doc(newContractBody.id).get()).data().bookingId,
       replacementBooking.id,
@@ -408,6 +416,14 @@ test('creates an idempotent pending program only for a matching quote and bookin
       idempotencyKey: 'replacement-signature-test',
       consents: { health: 'declined' },
     };
+    const approve = (trainingProgramId, contractId) => fetch(`${base}/approve`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${admin.token}` },
+      body: JSON.stringify({ trainingProgramId, contractId }),
+    });
+    const replacementApproval = await approve(replacementProgram.id, newContractBody.id);
+    assert.equal(replacementApproval.status, 200, await replacementApproval.clone().text());
+    const originalApproval = await approve(first.id, resolvedDraft.id);
+    assert.equal(originalApproval.status, 200, await originalApproval.clone().text());
     const signingList = await fetch(`${base}/my-contracts`, {
       headers: { Authorization: `Bearer ${customer.token}` },
     });

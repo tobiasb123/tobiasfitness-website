@@ -1,7 +1,13 @@
-import { dateBlockMatches, isDateBlocked } from '@models/booking/booking-availability';
+import { dateBlockMatches, earliestBookingDate, isDateBlocked } from '@models/booking/booking-availability';
 import { BookingDateBlock } from '@models/booking/interfaces';
 
 describe('booking date block recurrence', () => {
+  it('uses the Danish calendar date, not 48 elapsed hours, including around midnight and daylight saving', () => {
+    expect(earliestBookingDate(new Date('2027-01-01T13:00:00Z'))).toBe('2027-01-03');
+    expect(earliestBookingDate(new Date('2027-01-01T23:30:00Z'))).toBe('2027-01-04');
+    expect(earliestBookingDate(new Date('2027-03-27T13:00:00Z'))).toBe('2027-03-29');
+  });
+
   const block = (date: string, recurrence: BookingDateBlock['recurrence']): BookingDateBlock => ({
     date,
     recurrence,

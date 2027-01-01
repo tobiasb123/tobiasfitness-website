@@ -5,6 +5,28 @@ import { vi } from 'vitest';
 import { CustomerProgramsComponent } from './customer-programs.component';
 
 describe('CustomerProgramsComponent', () => {
+  it('explains when a contract is awaiting trainer approval', async () => {
+    const httpGet = vi.fn().mockResolvedValue({
+      customerId: 'customer',
+      programs: [{
+        id: 'program', serviceName: 'Personlig træning', months: 3, sessionsPerWeek: 2,
+        sessions: 24, firstBookingId: 'booking', firstBookingStatus: 'confirmed',
+        contractId: 'contract', contractApproved: false,
+      }],
+    });
+    await TestBed.configureTestingModule({
+      imports: [CustomerProgramsComponent],
+      providers: [provideRouter([]), { provide: FirebaseService, useValue: { httpGet } }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(CustomerProgramsComponent);
+    fixture.componentRef.setInput('customerId', 'customer');
+    fixture.detectChanges();
+    await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Afventer trænerens godkendelse');
+    fixture.destroy();
+  });
+
   it('displays the independent minor and guardian test choices without an assessment', async () => {
     const httpGet = vi.fn().mockResolvedValue({
       customerId: 'customer',

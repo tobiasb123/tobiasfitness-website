@@ -100,6 +100,7 @@ export function samePeriod(first: TimePeriod, second: TimePeriod): boolean {
 export async function createScheduledBooking(
   data: BookingBase,
   reservation?: { id: string; customerId: string },
+  writeRelated?: (transaction: Transaction, bookingId: string) => void,
 ) {
   const ref = bookings.doc();
   await runScheduleTransaction(async (transaction) => {
@@ -137,6 +138,7 @@ export async function createScheduledBooking(
       throw new HttpsError('already-exists', 'Dette tidsrum er ikke tilgængeligt');
     }
     transaction.set(lock, { updatedAt: new Date() });
+    writeRelated?.(transaction, ref.id);
     transaction.create(ref, data);
     if (reservation) {
       transaction.update(reservations.doc(reservation.id), {

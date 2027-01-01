@@ -18,9 +18,12 @@ export interface PendingCustomerProgram {
   serviceId: string;
   serviceName: string;
   firstBookingId: string;
+  firstBookingDate?: string;
   quoteId: string;
   contractId?: string;
   contractDraft?: { startDate: string; endDate: string };
+  contractPreview?: string;
+  approvedContractId?: string;
   testContractStatus?: TestContractStatus;
   testGuardianPending?: boolean;
   testHealthConsentStatus?: TestHealthConsentStatus;
@@ -87,6 +90,7 @@ export interface CustomerPendingProgramSummary {
   bookingReviewRequired?: boolean;
   bookingReviewReason?: PendingProgramBookingReviewReason;
   contractId?: string;
+  contractApproved?: boolean;
   testContractStatus?: TestContractStatus;
   testHealthConsentStatus?: TestHealthConsentStatus;
   testMinorHealthChoices?: TestMinorHealthChoices;

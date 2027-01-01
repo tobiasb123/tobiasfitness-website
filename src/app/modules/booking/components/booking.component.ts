@@ -1,10 +1,12 @@
 import {
   Component,
   ChangeDetectionStrategy,
+  afterNextRender,
   computed,
   effect,
   ElementRef,
   inject,
+  Injector,
   OnDestroy,
   OnInit,
   signal,
@@ -17,7 +19,7 @@ import { Router, RouterModule } from '@angular/router';
 import { UserProfile } from '@models/auth/interfaces';
 import { DEFAULT_BLOCKED_DAYS } from '@models/booking/booking-availability';
 import { BOOKING_TIME_OPTIONS } from '@models/booking/booking-time-options';
-import { calculateProgramPrice, isValidProgramSelection } from '@models/booking/program-price';
+import { calculateProgramPrice, isValidProgramSelection, programEndDate } from '@models/booking/program-price';
 import { BookedSlot, Booking, BookingDateBlock, Service, TimePeriod } from '@models/booking/interfaces';
 import {
   isSpecialMeetingService,
@@ -63,6 +65,8 @@ export class BookingComponent implements OnInit, OnDestroy {
   private bookingFunctions = inject(BookingFunctionsService);
   private bookingFacade = inject(BookingFacade);
   private servicesFacade = inject(ServicesFacade);
+  private readonly injector = inject(Injector);
+  private readonly stepForm = viewChild<ElementRef<HTMLFormElement>>('stepForm');
 
   private userProfile: UserProfile;
 
@@ -78,6 +82,10 @@ export class BookingComponent implements OnInit, OnDestroy {
   timeControl = new FormControl<string>('', [Validators.required]);
   serviceControl = new FormControl<string>('', [Validators.required]);
   priceControl = new FormControl<string>('');
+  readonly bookingKindControl = new FormControl<'program' | 'single'>('program', { nonNullable: true });
+  readonly programStartControl = new FormControl('', { nonNullable: true });
+  private readonly bookingKind = toSignal(this.bookingKindControl.valueChanges, { initialValue: 'program' });
+  private readonly programStart = toSignal(this.programStartControl.valueChanges, { initialValue: '' });
   readonly programMonthsControl = new FormControl<number>(1, { nonNullable: true, validators: [
     Validators.required, Validators.min(1), Validators.max(12),
   ] });
@@ -90,8 +98,13 @@ export class BookingComponent implements OnInit, OnDestroy {
     ? calculateProgramPrice(this.programMonths(), this.sessionsPerWeek(), 0) : null);
   readonly showProgramSelection = computed(() => {
     const service = this.selectedService();
-    return !!service && !isSpecialMeetingService(service.title);
+    return !!service && !isSpecialMeetingService(service.title) && this.bookingKind() === 'program';
   });
+  readonly isSingleTraining = computed(() => {
+    const service = this.selectedService();
+    return !!service && !isSpecialMeetingService(service.title) && this.bookingKind() === 'single';
+  });
+  readonly programEnd = computed(() => programEndDate(this.programStart(), this.programMonths()));
   serviceDescriptionControl = new FormControl<string | null>('', [
     Validators.maxLength(SPECIAL_MEETING_DESCRIPTION_MAX_LENGTH),
   ]);
@@ -107,6 +120,19 @@ export class BookingComponent implements OnInit, OnDestroy {
   });
 
   hourOptions = signal<string[]>(BOOKING_TIME_OPTIONS);
+  readonly selectableHourOptions = computed(() => {
+    const service = this.selectedService();
+    if (!service || isSpecialMeetingService(service.title) || this.bookingKind() !== 'single') {
+      return this.hourOptions();
+    }
+    return this.hourOptions().filter((option) => {
+      const [start, end] = option.split(' - ');
+      if (!start || !end) return false;
+      const [startHour, startMinute] = start.split(':').map(Number);
+      const [endHour, endMinute] = end.split(':').map(Number);
+      return endHour * 60 + endMinute - startHour * 60 - startMinute === 60;
+    });
+  });
   blockedDays = signal<number[]>(DEFAULT_BLOCKED_DAYS);
   bookedSlots = signal<BookedSlot[]>([]);
   dateBlocks = signal<BookingDateBlock[]>([]);
@@ -190,6 +216,11 @@ export class BookingComponent implements OnInit, OnDestroy {
       return;
     }
 
+    if (this.currentStep() === 'service') {
+      this.goToSchedule();
+      return;
+    }
+
     if (this.scheduleLoading() || this.scheduleError()) {
       this.toast.open('Bookingstiderne skal hentes, før du kan booke.', 'error');
       return;
@@ -198,6 +229,14 @@ export class BookingComponent implements OnInit, OnDestroy {
     if (this.showProgramSelection() && !this.programEstimate()) {
       this.toast.open('Vælg 1–12 måneder og 1–4 træninger pr. uge.', 'error');
       return;
+    }
+    if (this.showProgramSelection()) {
+      const endDate = programEndDate(this.programStartControl.value, this.programMonthsControl.value);
+      if (!endDate || !this.dateControl.value || this.dateControl.value < this.programStartControl.value ||
+          this.dateControl.value > endDate) {
+        this.toast.open('Første booking skal ligge inden for forløbets periode.', 'error');
+        return;
+      }
     }
 
     if (this.formGroup.invalid) {
@@ -258,7 +297,13 @@ export class BookingComponent implements OnInit, OnDestroy {
         months: estimate.months,
         sessionsPerWeek: estimate.sessionsPerWeek,
       };
+      newBooking.bookingKind = 'program';
+      newBooking.programStartDate = this.programStartControl.value;
       newBooking.expectedPriceOre = estimate.totalPriceOre;
+    } else if (service && !isSpecialMeetingService(service.title)) {
+      newBooking.serviceId = service.id;
+      newBooking.bookingKind = 'single';
+      newBooking.expectedPriceOre = 50000;
     }
 
     this.isBooking.set(true);
@@ -366,7 +411,7 @@ export class BookingComponent implements OnInit, OnDestroy {
   goToService(): void {
     this.currentStep.set('service');
     this.showButtonGroup.set(false);
-    this.scrollToTop();
+    this.focusStep();
   }
 
   goToSchedule(): void {
@@ -379,10 +424,24 @@ export class BookingComponent implements OnInit, OnDestroy {
       this.toast.open('Vælg 1–12 måneder og 1–4 træninger pr. uge.', 'error');
       return;
     }
+    if (this.showProgramSelection() && !programEndDate(this.programStartControl.value, this.programMonthsControl.value)) {
+      this.programStartControl.markAsTouched();
+      this.toast.open('Vælg en gyldig startdato for forløbet.', 'error');
+      return;
+    }
+    if (this.serviceDescriptionControl.invalid) {
+      this.serviceDescriptionControl.markAsTouched();
+      this.toast.open('Udfyld beskrivelsen, før du fortsætter.', 'error');
+      return;
+    }
 
     this.currentStep.set('schedule');
     this.showButtonGroup.set(true);
-    this.scrollToTop();
+    this.focusStep();
+  }
+
+  private focusStep(): void {
+    afterNextRender(() => this.stepForm()?.nativeElement.focus(), { injector: this.injector });
   }
 
   ngOnDestroy(): void {

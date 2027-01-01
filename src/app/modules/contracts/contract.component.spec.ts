@@ -129,6 +129,9 @@ describe('Guardian contract access', () => {
       expect(fixture.nativeElement.textContent).not.toContain('særskilt vurdering');
       expect(fixture.nativeElement.textContent).toContain('Dit testvalg: ja (test)');
       expect(fixture.nativeElement.textContent).toContain('Værgens testvalg: ja (test)');
+      expect(fixture.nativeElement.textContent).toContain('Værgens testunderskrift er gemt');
+      expect(fixture.nativeElement.textContent).not.toContain('test_guardian_signed');
+      expect(fixture.nativeElement.textContent).not.toContain('test_granted');
       expect(fixture.nativeElement.querySelectorAll('.consents-card button')).toHaveLength(1);
       radios[1].click();
       fixture.detectChanges();
@@ -207,6 +210,11 @@ describe('Guardian contract access', () => {
       fixture.detectChanges();
       await vi.waitFor(() => expect(fixture.componentInstance.pending()).toBe(false));
       fixture.detectChanges();
+      const emailInput = fixture.nativeElement.querySelector('#guardian-email') as HTMLInputElement;
+      const hintId = emailInput.getAttribute('aria-describedby');
+      expect(fixture.nativeElement.querySelector(`#${hintId}`).textContent).toContain(
+        'forskellig fra kundens',
+      );
       expect((fixture.nativeElement.querySelector('button[type="submit"]') as HTMLButtonElement).disabled).toBe(true);
       fixture.componentInstance.guardianInvitationForm.setValue({
         guardianName: 'Test Værge', guardianEmail: 'guardian@example.invalid',
